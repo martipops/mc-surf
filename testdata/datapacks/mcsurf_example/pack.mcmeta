@@ -1,0 +1,7 @@
+{
+  "pack": {
+    "description": "mc-surf example: a map in a datapack (docs/maps.md)",
+    "min_format": 101,
+    "max_format": 101
+  }
+}

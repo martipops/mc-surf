@@ -1,0 +1,158 @@
+<div align="center">
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/banner-dark.png">
+  <source media="(prefers-color-scheme: light)" srcset="docs/assets/banner-light.png">
+  <img alt="mc-surf" src="docs/assets/banner-dark.png" width="820">
+</picture>
+
+<p>
+  <a href="https://github.com/martipops/mc-surf/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/martipops/mc-surf/ci.yml?branch=main&label=CI"></a>
+  <a href="https://github.com/martipops/mc-surf/releases"><img alt="Release" src="https://img.shields.io/github/v/release/martipops/mc-surf?include_prereleases&label=release"></a>
+  <img alt="Status: alpha" src="https://img.shields.io/badge/status-alpha-f0a020">
+  <img alt="Minecraft 26.1.2 to 26.4" src="https://img.shields.io/badge/Minecraft-26.1.2%20%E2%80%93%2026.4-5fa83a">
+  <img alt="NeoForge and Fabric" src="https://img.shields.io/badge/loaders-NeoForge%20%C2%B7%20Fabric-2a3a5c">
+  <a href="LICENSE"><img alt="License: GPL-3.0-only" src="https://img.shields.io/badge/license-GPL--3.0--only-blue"></a>
+  <!-- Modrinth, once the project exists:
+  <a href="https://modrinth.com/mod/mc-surf"><img alt="Modrinth" src="https://img.shields.io/modrinth/dt/mc-surf?label=Modrinth"></a>
+  -->
+</p>
+
+<p>
+  <a href="#install">Install</a> ·
+  <a href="#quick-start">Quick start</a> ·
+  <a href="#keys">Keys</a> ·
+  <a href="docs/import-maps.md">Your own CS:S maps</a> ·
+  <a href="docs/building.md">Building ramps</a> ·
+  <a href="docs/server.md">Servers</a> ·
+  <a href="docs/faq.md">FAQ</a>
+</p>
+
+</div>
+
+mc-surf brings Counter-Strike: Source surf and bunny-hop movement into Minecraft. The movement runs at Source's tick
+rate with Source's numbers (air acceleration, friction, ramp clipping, stamina) and was checked tick by tick against
+a real CS:S server. Load a CS:S map you have, build your own ramps with blocks, and race your friends' times.
+
+> [!WARNING]
+> **Alpha.** It works and people surf on it, but expect bugs, rough edges and changes between versions. Saved
+> worlds and times may not carry over between alpha builds. Players should run the same mc-surf version as the
+> server (a client with a different network protocol is turned away).
+
+<!-- Screenshots and a short clip. Put the files in docs/assets/ and uncomment:
+<p align="center">
+  <img src="docs/assets/screenshot-surf.png" width="49%" alt="Surfing a ramp">
+  <img src="docs/assets/screenshot-builder.png" width="49%" alt="The ramp builder">
+</p>
+<p align="center"><img src="docs/assets/clip.gif" width="80%" alt="A run"></p>
+-->
+
+## Features
+
+- **Source movement.** Surf and bhop modes at CS:S's 66.67 tick (or any rate you set), presets for CS:S,
+  Momentum-style and KSF-style physics, and a vanilla mode one key away. Movement is an engine-free Java library (`core/`) with its physics
+  written up in [docs/physics.md](docs/physics.md).
+- **Rampbug fixes**, on by default (a server can turn CS:S behaviour back on; those runs get their own board).
+- **Your own CS:S maps.** Drop a `.bsp` from your CS:S install into the maps folder and load it: ramps, walls,
+  floors, map teleports, timer zones and boosters come in. No maps are included; see
+  [docs/import-maps.md](docs/import-maps.md).
+- **A ramp builder.** Place line, arc and spline ramp nodes (in the air too), link them, and ramps form between
+  them: curved ramps, banked turns, tubes and half-pipes. Craftable in survival. See [docs/building.md](docs/building.md).
+- **Timer and leaderboards.** Start, checkpoint and end zones, splits against your best, per-map boards per style
+  (sideways, half-sideways, W-only, A/D-only, backwards).
+- **Ghosts and replays.** Your best run and the map record race you from the start zone. Every attempt is saved
+  locally, with a replay viewer that flags rampbugs.
+- **Practice tools.** Pause in place, fly off to build, resume at the same speed; checkpoints with `/saveloc`
+  style keys.
+- **Multiplayer.** Dedicated servers with roles, rules and admin commands ([docs/server.md](docs/server.md)).
+- **Map makers.** mc-surf's own JSON map format, datapack maps and a small API
+  ([docs/maps.md](docs/maps.md), [docs/datapacks.md](docs/datapacks.md), [docs/api.md](docs/api.md)).
+
+## Supported versions
+
+| Minecraft | NeoForge | Fabric |
+|---|:---:|:---:|
+| 26.4 | (not yet) | ✓ |
+| 26.3 | ✓ | ✓ |
+| 26.1.2 | ✓ | ✓ |
+
+Java 25. Fabric needs [Fabric API](https://modrinth.com/mod/fabric-api); [Mod Menu](https://modrinth.com/mod/modmenu)
+is optional (it adds a Configure button). Tested with Sodium, Iris and shaders: [docs/compatibility.md](docs/compatibility.md).
+
+## Install
+
+1. Install NeoForge or Fabric (with Fabric API) for your Minecraft version.
+2. Download the jar that matches **both** from [Releases](https://github.com/martipops/mc-surf/releases), named
+   `mc-surf-<version>+<minecraft>-<loader>.jar`.
+3. Put it in the `mods/` folder of your game (and of the server, for multiplayer).
+
+More detail, building from source and server setup: [docs/install.md](docs/install.md).
+
+## Quick start
+
+1. Join a world in creative and press **V** until the mode above your hotbar says **Surf**.
+2. Press **M** for the map menu and load **surf_tutorial**, a short course with signs that teach the basics.
+3. On a ramp, hold the strafe key that pushes you **into** the ramp (A or D), steer with the mouse, and don't
+   hold W in the air. **R** puts you back at the start.
+4. Got CS:S? Copy a surf map's `.bsp` into `mcsurf/maps/` in your game folder and it shows up in the map menu
+   ([docs/import-maps.md](docs/import-maps.md)).
+5. To build: take a Line Ramp Node from the creative tab (end of Functional Blocks), right-click twice, and a ramp
+   forms between the two points ([docs/building.md](docs/building.md)).
+
+`/surf help` lists every command you may use.
+
+## Keys
+
+Defaults; change them in Options > Controls > Surf.
+
+| Key | What |
+|---|---|
+| V | Movement mode: vanilla, surf, bhop |
+| R | Back to the start |
+| M | Map menu |
+| K | Practice: save a checkpoint |
+| [ / ] | Practice: previous / next checkpoint |
+| B | Practice: pause in place, and resume |
+| O | Practice: fly off and build while paused |
+| H | Run history and replay viewer |
+| N | Settings of the ramp node you look at |
+| U | Builder quick menu |
+| Z / Y | Builder undo / redo (while holding a builder item) |
+| (unbound) | Show the leaderboard while held; go to the current checkpoint |
+
+## FAQ
+
+**Does it come with surf maps?** No. CS:S maps belong to their authors, so mc-surf ships only its own tutorial
+course. Load maps from your own CS:S install, or build your own. See [docs/import-maps.md](docs/import-maps.md).
+
+**Do I need CS:S?** No, not to surf or build. With CS:S installed, imported maps show their real textures (read
+from your game files on your computer, never copied or uploaded); without it they use flat colours.
+
+**Does it feel like CS:S?** That's the point: the same constants, tick rate and ramp maths, checked against a real
+CS:S server (results in [docs/physics.md](docs/physics.md#19-validation-against-real-css-ground-truth)).
+
+**Can I join a server with a different mc-surf version?** Only if both speak the same network protocol; the
+server turns other clients away. Use the server's version to be safe.
+
+More in [docs/faq.md](docs/faq.md).
+
+## Documentation
+
+| For | Read |
+|---|---|
+| Players | [Install](docs/install.md) · [Your own CS:S maps](docs/import-maps.md) · [Building ramps](docs/building.md) · [FAQ](docs/faq.md) |
+| Server owners | [Running a server](docs/server.md) · [Compatibility](docs/compatibility.md) |
+| Map makers | [Map format](docs/maps.md) · [Datapacks](docs/datapacks.md) · [API](docs/api.md) · [Ramp generators](docs/generators.md) |
+| Developers | [Physics](docs/physics.md) · [Porting the engine](docs/porting.md) · [Replays](docs/replays.md) · [Contributing](CONTRIBUTING.md) |
+
+## Contributing
+
+Bug reports, map import problems and pull requests are welcome; read [CONTRIBUTING.md](CONTRIBUTING.md) first.
+Security issues: [SECURITY.md](SECURITY.md).
+
+## License
+
+Copyright (C) 2026 martipops. mc-surf is free software under the GNU General Public License, version 3 only
+(GPL-3.0-only, see [LICENSE](LICENSE)): you may use, share and change it, and anything you distribute that's built
+from it must be under the same license, with its source. mc-surf is not affiliated with Valve, Mojang, Microsoft or Momentum Mod. Counter-Strike:
+Source and its maps belong to their owners and authors; none of them are included here.

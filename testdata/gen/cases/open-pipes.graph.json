@@ -1,0 +1,8 @@
+{"format": 4, "nodes": [
+  {"id": 1, "at": [0, 70, 0], "kind": "line", "width": 10, "height": 8, "segments": 2, "profile": {"type": "tube", "wall": 1, "panels": 12, "slot": 90}},
+  {"id": 2, "at": [8, 68, 0], "kind": "line", "width": 10, "height": 8},
+  {"id": 11, "at": [0, 60, 20], "kind": "arc", "width": 10, "height": 5, "curvature": -0.25, "segments": 5, "bank": -30, "profile": {"type": "half_pipe", "wall": 0.75, "panels": 12, "slot": 0}},
+  {"id": 12, "at": [12, 58, 22], "kind": "line", "width": 10, "height": 5},
+  {"id": 21, "at": [0, 50, 40], "kind": "line", "width": 6, "height": 6, "sides": "left", "segments": 2, "profile": {"type": "quarter_pipe", "wall": 1, "panels": 16, "slot": 0}},
+  {"id": 22, "at": [10, 48, 40], "kind": "line", "width": 6, "height": 6}
+], "links": [[1, 2], [11, 12], [21, 22]]}

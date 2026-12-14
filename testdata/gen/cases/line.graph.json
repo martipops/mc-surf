@@ -1,0 +1,4 @@
+{"format": 1, "nodes": [
+  {"id": 1, "at": [0, 64, 0], "kind": "line", "width": 8, "height": 5},
+  {"id": 2, "at": [40, 52, 6], "kind": "line", "width": 10, "height": 6}
+], "links": [[1, 2]]}

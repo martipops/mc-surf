@@ -1,0 +1,9 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "building",
+  "ingredients": ["minecraft:smooth_stone", "minecraft:smooth_stone", "minecraft:redstone", "minecraft:lime_dye"],
+  "result": {
+    "id": "mcsurf:start_zone",
+    "count": 2
+  }
+}

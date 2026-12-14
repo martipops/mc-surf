@@ -1,0 +1,5 @@
+{"format": 2, "nodes": [
+  {"id": 1, "at": [0, 70, 0], "kind": "arc", "width": 9, "height": 5, "curvature": 0.3, "sides": "right", "bank": 10, "bias": 0.3},
+  {"id": 2, "at": [24, 64, 10], "kind": "arc", "width": 8, "height": 6, "curvature": -0.2},
+  {"id": 3, "at": [44, 60, 30], "kind": "line", "width": 7, "height": 5}
+], "links": [[1, 2], {"from": 2, "to": 3, "curve": "arc", "bend": -0.2, "pieces": 12}]}

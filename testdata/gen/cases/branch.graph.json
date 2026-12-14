@@ -1,0 +1,8 @@
+{"format": 3, "nodes": [
+  {"id": 1, "at": [0, 60, 0], "kind": "line", "width": 8, "height": 5},
+  {"id": 2, "at": [20, 56, 0], "kind": "line", "width": 8, "height": 5, "joint": {"smooth": false, "through": 4}},
+  {"id": 3, "at": [36, 52, -10], "kind": "line", "width": 8, "height": 5},
+  {"id": 4, "at": [36, 52, 12], "kind": "line", "width": 8, "height": 5},
+  {"id": 5, "at": [56, 48, 0], "kind": "spline", "width": 8, "height": 5, "joint": {"smooth": true}},
+  {"id": 6, "at": [72, 44, 0], "kind": "line", "width": 8, "height": 5}
+], "links": [[1, 2], [2, 3], [2, 4], [3, 5], [4, 5], [5, 6]]}

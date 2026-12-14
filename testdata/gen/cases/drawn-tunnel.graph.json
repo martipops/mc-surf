@@ -1,0 +1,6 @@
+{"format": 5, "nodes": [
+  {"id": 1, "at": [0, 80, 0], "kind": "line", "width": 9.6, "height": 12, "texture": "minecraft:block/prismarine_bricks", "profile": {"type": "drawn", "wall": 0.8, "panels": 24, "slot": 0, "section": {"points": [[-0.25, 0.5], [-0.5, 0], [0, -0.5], [0.5, 0], [0.25, 0.5]], "closed": false}}},
+  {"id": 2, "at": [40, 70, 0], "kind": "arc", "width": 9.6, "height": 12, "curvature": 0.3, "segments": 16, "texture": "minecraft:block/prismarine_bricks", "profile": {"type": "drawn", "wall": 0.8, "panels": 24, "slot": 0, "section": {"points": [[-0.25, 0.5], [-0.5, 0], [0, -0.5], [0.5, 0], [0.25, 0.5]], "closed": false}}},
+  {"id": 3, "at": [80, 60, 30], "kind": "line", "width": 9.6, "height": 9.6, "profile": {"type": "drawn", "wall": 0.8, "panels": 24, "slot": 0, "section": {"points": [[-0.5, -0.5], [0.5, -0.5], [0.5, 0.5], [-0.5, 0.5]], "closed": true}}},
+  {"id": 4, "at": [120, 52, 30], "kind": "line"}
+], "links": [[1, 2], [2, 3], [3, 4]]}

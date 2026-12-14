@@ -1,0 +1,42 @@
+name: Map import problem
+description: A CS:S or other Source map loads wrong, or not at all.
+labels: [map import]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please don't attach the .bsp unless its author allows sharing it: a name and a public download link are enough.
+  - type: input
+    id: map
+    attributes:
+      label: Map
+      description: File name, e.g. surf_example.bsp
+    validations:
+      required: true
+  - type: input
+    id: source
+    attributes:
+      label: Where it's from
+      description: CS:S, Momentum Mod, another game, or a download link.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: mc-surf version, loader and Minecraft version
+      description: e.g. 0.1.0, Fabric, 26.3
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What's wrong
+      description: Missing ramps or walls, wrong spawn, zones, teleports, textures, a crash... Where on the map, and what you expected.
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Log lines
+      description: Lines from logs/latest.log around the load (search for the map's name).
+      render: text

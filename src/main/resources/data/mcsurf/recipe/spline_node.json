@@ -1,0 +1,8 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "building",
+  "ingredients": ["mcsurf:line_node", "minecraft:amethyst_shard"],
+  "result": {
+    "id": "mcsurf:spline_node"
+  }
+}

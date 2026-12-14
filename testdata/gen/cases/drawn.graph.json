@@ -1,0 +1,9 @@
+{"format": 5, "nodes": [
+  {"id": 1, "at": [0, 70, 0], "kind": "line", "width": 10, "height": 9, "segments": 2, "profile": {"type": "drawn", "wall": 1.5, "panels": 24, "slot": 0, "section": {"points": [[-0.5, -0.5], [0.5, -0.5], [0.5, 0.5], [0, 0.2], [-0.5, 0.5]], "closed": true}}},
+  {"id": 2, "at": [0, 68, -24], "kind": "line", "width": 10, "height": 9},
+  {"id": 3, "at": [12, 66, -44], "kind": "line", "width": 10, "height": 9},
+  {"id": 11, "at": [30, 60, 0], "kind": "line", "width": 12, "height": 12, "segments": 2, "profile": {"type": "drawn", "wall": 2, "panels": 16, "slot": 0, "section": {"points": [[0, -0.5], [0.0765, -0.1848], [0.3536, -0.3536], [0.1848, -0.0765], [0.5, 0], [0.1848, 0.0765], [0.3536, 0.3536], [0.0765, 0.1848], [0, 0.5], [-0.0765, 0.1848], [-0.3536, 0.3536], [-0.1848, 0.0765], [-0.5, 0], [-0.1848, -0.0765], [-0.3536, -0.3536], [-0.0765, -0.1848]], "closed": true}}},
+  {"id": 12, "at": [30, 56, -30], "kind": "line", "width": 12, "height": 12, "bank": 40},
+  {"id": 21, "at": [60, 50, 0], "kind": "arc", "width": 10, "height": 12, "curvature": 0.3, "segments": 4, "profile": {"type": "drawn", "wall": 1, "panels": 24, "slot": 0, "section": {"points": [[-0.5, 0.5], [0, -0.5], [0.5, 0.5]], "closed": false}}},
+  {"id": 22, "at": [66, 46, -24], "kind": "line", "width": 10, "height": 12}
+], "links": [[1, 2], [2, 3], [11, 12], [21, 22]]}

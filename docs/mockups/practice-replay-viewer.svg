@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="540" viewBox="0 0 960 540" font-family="monospace">
+  <!-- World seen from the free camera -->
+  <rect width="960" height="540" fill="#7fa8d8"/>
+  <polygon points="60,420 520,160 640,160 940,420" fill="#8a8f98"/>
+  <polygon points="520,160 640,160 600,420 460,420" fill="#a3a8b0"/>
+  <!-- Path, coloured by speed -->
+  <polyline points="120,300 220,270 320,250 400,236 470,226" fill="none" stroke="#3ddc84" stroke-width="3"/>
+  <polyline points="470,226 540,224 600,250" fill="none" stroke="#ff5050" stroke-width="3"/>
+  <polyline points="600,250 700,262 800,276" fill="none" stroke="#f0c040" stroke-width="3"/>
+  <!-- Hull at the current tick -->
+  <rect x="528" y="196" width="22" height="40" fill="none" stroke="#fff" stroke-width="2"/>
+  <!-- Vectors -->
+  <line x1="539" y1="216" x2="619" y2="210" stroke="#60ff60" stroke-width="3"/>
+  <text x="624" y="206" fill="#103010" font-size="12">velocity</text>
+  <line x1="539" y1="216" x2="579" y2="246" stroke="#ffd34d" stroke-width="3"/>
+  <text x="584" y="258" fill="#4a3a00" font-size="12">wish dir</text>
+  <line x1="539" y1="236" x2="519" y2="200" stroke="#ff5050" stroke-width="3"/>
+  <text x="440" y="196" fill="#601010" font-size="12">contact normal</text>
+  <!-- Flag at the event -->
+  <line x1="540" y1="224" x2="540" y2="180" stroke="#ff8a3d" stroke-width="2"/>
+  <polygon points="540,180 560,186 540,192" fill="#ff8a3d"/>
+  <!-- Top-left readout -->
+  <rect x="10" y="10" width="330" height="112" fill="#000" fill-opacity="0.55"/>
+  <text x="20" y="30" fill="#ffe070" font-size="13">tick 1310 / 2734   0:19.650   x0.25</text>
+  <text x="20" y="48" fill="#fff" font-size="13">speed 2290 → 1120 u/s  (-1170)</text>
+  <text x="20" y="66" fill="#a0d0ff" font-size="13">keys A  jump   yaw 134.2  pitch 8.0</text>
+  <text x="20" y="84" fill="#ff9090" font-size="13">normal (0.00, 0.62, 0.78)  air</text>
+  <text x="20" y="102" fill="#ffd34d" font-size="13">⚑ rampbug fix (1 of 2)</text>
+  <!-- Bottom: graph + timeline + controls -->
+  <rect x="0" y="420" width="960" height="120" fill="#000" fill-opacity="0.6"/>
+  <polyline points="20,500 120,480 220,470 320,462 420,452 500,446 540,486 600,470 700,466 800,474 940,470" fill="none" stroke="#3ddc84" stroke-width="2"/>
+  <line x1="540" y1="430" x2="540" y2="508" stroke="#fff" stroke-width="2"/>
+  <polygon points="540,428 548,436 532,436" fill="#ff8a3d"/>
+  <polygon points="820,428 828,436 812,436" fill="#ff8a3d"/>
+  <text x="20" y="440" fill="#c0c0c0" font-size="11">speed</text>
+  <rect x="20" y="512" width="920" height="6" fill="#555"/>
+  <rect x="20" y="512" width="520" height="6" fill="#ffe070"/>
+  <text x="20" y="534" fill="#e0e0e0" font-size="12">Space play · ← → one tick · Shift+← → 1 s · 1-5 speed · N/P next/prev flag · F follow/free cam · WASD fly, right-drag look · K keep · Esc</text>
+  <text x="600" y="16" fill="#1f2a3a" font-size="12">Mockup 3: replay viewer, free camera</text>
+</svg>

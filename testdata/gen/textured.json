@@ -1,0 +1,13 @@
+{"name": "textured",
+ "source": "mc-surf core gen/Generator, written by GenVectorTest",
+ "units": "Minecraft blocks and axes (y up); a brush is solid where n.p <= d for every plane [nx, ny, nz, d]",
+ "tolerance": 1.0E-6,
+ "graph": {"format": 1, "nodes": [
+  {"id": 1, "at": [0, 64, 0], "kind": "line", "width": 8, "height": 5, "curvature": 0, "segments": 0, "sides": "both", "color": "#d96b5b", "texture": "minecraft:block/light_blue_concrete"},
+  {"id": 2, "at": [0, 56, 30], "kind": "line", "width": 8, "height": 5, "curvature": 0, "segments": 0, "sides": "both", "color": "#5b8fd9"}
+], "links": [[1, 2]]},
+ "links": [
+  {"from": 1, "to": 2, "brushes": [
+   {"color": "#d96b5b", "material": "mc:minecraft:block/light_blue_concrete", "planes": [[-0.0, -0.0, -1.0, -0.0], [-0.7702544039806575, 0.616203523184526, 0.1643209395158736, 39.43702548380966], [0.7702544039806575, 0.616203523184526, 0.1643209395158736, 39.43702548380966], [0.0, -0.9662349396012462, -0.25766265056033233, -57.007861436473526], [0.0, 0.0, 1.0, 30.0]], "vertices": [[0.0, 63.99999999999999, 0.0], [-3.9999999999999964, 59.00000000000001, -0.0], [3.9999999999999964, 59.00000000000001, 0.0], [-0.0, 55.99999999999999, 29.999999999999996], [-3.999999999999998, 51.00000000000001, 30.000000000000004], [3.999999999999998, 51.00000000000001, 30.000000000000004]]}
+  ]}
+ ]}

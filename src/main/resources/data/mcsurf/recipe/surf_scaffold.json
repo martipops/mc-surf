@@ -1,0 +1,9 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "building",
+  "ingredients": ["minecraft:bamboo", "minecraft:stick"],
+  "result": {
+    "id": "mcsurf:surf_scaffold",
+    "count": 4
+  }
+}

@@ -1,0 +1,5 @@
+{"format": 4, "nodes": [
+  {"id": 1, "at": [0, 70, 0], "kind": "line", "width": 8, "height": 8, "segments": 3, "profile": {"type": "tube", "wall": 1, "panels": 12, "slot": 0}},
+  {"id": 2, "at": [10, 68, 0], "kind": "arc", "width": 8, "height": 8, "curvature": 0.2, "segments": 4, "bank": 90, "profile": {"type": "tube", "wall": 0.5, "panels": 12, "slot": 0}},
+  {"id": 3, "at": [20, 66, 6], "kind": "line", "width": 8, "height": 8, "profile": {"type": "tube", "wall": 1, "panels": 12, "slot": 0}}
+], "links": [[1, 2], [2, 3]]}

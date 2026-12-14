@@ -1,0 +1,55 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="540" viewBox="0 0 960 540" font-family="monospace">
+  <!-- Sky and ground -->
+  <rect width="960" height="540" fill="#8fb8e8"/>
+  <rect y="380" width="960" height="160" fill="#6a8f4e"/>
+  <!-- Faint grid around the aim point -->
+  <g stroke="#ffffff" stroke-opacity="0.18" stroke-width="1">
+    <line x1="560" y1="150" x2="560" y2="300"/><line x1="600" y1="150" x2="600" y2="300"/>
+    <line x1="640" y1="150" x2="640" y2="300"/><line x1="680" y1="150" x2="680" y2="300"/>
+    <line x1="720" y1="150" x2="720" y2="300"/>
+    <line x1="540" y1="170" x2="740" y2="170"/><line x1="540" y1="210" x2="740" y2="210"/>
+    <line x1="540" y1="250" x2="740" y2="250"/><line x1="540" y1="290" x2="740" y2="290"/>
+  </g>
+  <!-- Built ramp: a straight segment then an arc, seen from the side -->
+  <polygon points="80,330 300,250 300,330" fill="#6f7f95"/>
+  <polygon points="80,330 300,250 300,262 80,345" fill="#8d9db3"/>
+  <path d="M300,250 Q420,200 500,230 L500,310 Q420,285 300,330 Z" fill="#6f7f95"/>
+  <path d="M300,250 Q420,200 500,230 L500,242 Q420,214 300,262 Z" fill="#8d9db3"/>
+  <!-- Links (ridge lines) with direction arrows -->
+  <g stroke="#ffd34d" stroke-width="3" fill="none">
+    <line x1="80" y1="330" x2="300" y2="250"/>
+    <path d="M300,250 Q420,200 500,230"/>
+  </g>
+  <polygon points="196,286 182,284 188,296" fill="#ffd34d"/>
+  <polygon points="410,214 398,212 404,224" fill="#ffd34d"/>
+  <!-- Bend handle on the arc -->
+  <circle cx="405" cy="218" r="9" fill="none" stroke="#ff8a3d" stroke-width="3"/>
+  <text x="372" y="196" fill="#ffffff" font-size="13">bend handle</text>
+  <!-- Node posts -->
+  <g>
+    <rect x="74" y="312" width="12" height="20" fill="#5b8fd9" stroke="#e8f1ff" stroke-width="2"/>
+    <rect x="294" y="232" width="12" height="20" fill="#5b8fd9" stroke="#e8f1ff" stroke-width="2"/>
+    <!-- Selected node: outlined -->
+    <rect x="494" y="212" width="12" height="20" fill="#5b8fd9" stroke="#ffffff" stroke-width="2"/>
+    <rect x="486" y="204" width="28" height="36" fill="none" stroke="#ffffff" stroke-width="2" stroke-dasharray="5,3"/>
+    <text x="470" y="198" fill="#ffffff" font-size="13">selected</text>
+  </g>
+  <!-- Ghost of the next point, in the air at build distance -->
+  <line x1="500" y1="230" x2="640" y2="210" stroke="#ffd34d" stroke-width="2" stroke-dasharray="6,5"/>
+  <rect x="634" y="190" width="12" height="20" fill="#5b8fd9" fill-opacity="0.4" stroke="#ffffff" stroke-width="2" stroke-dasharray="3,2"/>
+  <text x="654" y="206" fill="#ffffff" font-size="13">next point (in the air)</text>
+  <!-- Line from the hand to the ghost -->
+  <line x1="820" y1="520" x2="640" y2="212" stroke="#ffffff" stroke-opacity="0.5" stroke-width="2" stroke-dasharray="4,6"/>
+  <!-- Crosshair -->
+  <g stroke="#ffffff" stroke-width="2"><line x1="640" y1="202" x2="640" y2="218"/><line x1="632" y1="210" x2="648" y2="210"/></g>
+  <!-- Held tool -->
+  <polygon points="800,540 860,440 875,448 830,540" fill="#d9a43b"/>
+  <!-- HUD readout -->
+  <rect x="300" y="420" width="360" height="74" rx="4" fill="#000000" fill-opacity="0.55"/>
+  <text x="316" y="444" fill="#ffffff" font-size="14">Distance 12   sneak + scroll</text>
+  <text x="316" y="464" fill="#ffd34d" font-size="14">Snap: level with selected</text>
+  <text x="316" y="484" fill="#bfcbe0" font-size="13">Z undo  Y redo  click a node to select</text>
+  <!-- Title -->
+  <text x="16" y="28" fill="#10233f" font-size="18" font-weight="bold">Build view (holding the Ramp Tool)</text>
+  <text x="16" y="48" fill="#10233f" font-size="13">Posts, links, handles and the grid show only here; put the tool away and only ramps remain.</text>
+</svg>

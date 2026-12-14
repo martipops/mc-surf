@@ -1,0 +1,6 @@
+{"format": 3, "nodes": [
+  {"id": 1, "at": [0, 60, 0], "kind": "line", "width": 8, "height": 5, "sides": "left"},
+  {"id": 2, "at": [20, 56, 0], "kind": "line", "width": 8, "height": 5},
+  {"id": 3, "at": [34, 52, 14], "kind": "line", "width": 9, "height": 5, "bias": -0.4},
+  {"id": 4, "at": [34, 48, 34], "kind": "line", "width": 9, "height": 6, "joint": {"cap": "pointed"}}
+], "links": [[1, 2], [2, 3], [3, 4]]}

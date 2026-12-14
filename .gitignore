@@ -1,0 +1,66 @@
+target/
+/build/
+/run/
+/runs/
+.gradle/
+*.partial
+__pycache__/
+### Gradle ###
+.gradle
+build/
+!gradle/wrapper/gradle-wrapper.jar
+!**/src/**/build/
+
+### IntelliJ IDEA ###
+.idea/
+*.iws
+*.iml
+*.ipr
+out/
+!**/src/**/out/
+
+.run/
+
+### Eclipse ###
+.apt_generated
+.classpath
+.eclipse/
+.factorypath
+.project
+.settings
+.springBeans
+.sts4-cache
+bin/
+!**/src/**/bin/
+
+### VS Code ###
+.vscode/
+
+### Mac OS ###
+.DS_Store
+
+### Minecraft Modding ###
+run/
+!**/src/**/run/
+**/src/generated/**/.cache/
+repo/
+!**/src/**/repo/
+natives/
+/logs/
+/devserver/
+/libs-compile/
+/run/
+
+### mc-surf: your own CS:S maps and replays (never committed; bundled into a local jar only with -Pmcsurf.bundleMaps)
+/maps/*.bsp
+/replays/
+/maps/momentum/
+
+### mc-surf: textures pulled from the user's maps and games (private use only, never committed or bundled)
+*.vtf
+*.vpk
+/texture-cache/
+**/mcsurf/texture-cache/
+
+### mc-surf: compatibility test instances (packs, shaders and mods from Modrinth or official sources)
+/test-instances/

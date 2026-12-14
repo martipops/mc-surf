@@ -1,0 +1,32 @@
+# Per-node properties (https://stonecutter.kikugie.dev/wiki/config/properties). Tags: the MC version, the loader.
+mod.id = "mcsurf"
+mod.name = "mc-surf"
+mod.license = "GPL-3.0-only"
+mod.version = "0.1.0"
+mod.group = "net.martipops.surf"
+
+deps.fabric_loader = "0.20.1"
+
+[neoforge."26.1.2"]
+mod.mc_compat = "[26.1.2]"
+deps.neo_loader = "26.1.2.130"
+
+[fabric."26.1.2"]
+mod.mc_compat = "26.1.2"
+deps.fabric_api = "0.155.4+26.1.2"
+# Optional: Mod Menu's Configure button (compile only).
+deps.modmenu = "18.0.2"
+
+[neoforge."26.3"]
+mod.mc_compat = "[26.3]"
+deps.neo_loader = "26.3.0.119"
+
+[fabric."26.3"]
+mod.mc_compat = "26.3"
+deps.fabric_api = "0.169.4+26.3"
+deps.modmenu = "21.0.3"
+
+[fabric."26.4"]
+mod.mc_compat = "26.4"
+deps.fabric_api = "0.169.4+26.4"
+deps.modmenu = "22.0.0-rc.1"

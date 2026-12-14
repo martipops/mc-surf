@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512" role="img" aria-label="mc-surf icon: a block cut into a surf ramp">
+  <rect width="512" height="512" rx="96" fill="#0f1420"/>
+  <!-- An isometric block cut along a diagonal plane into a surf ramp (a triangular prism): the slope runs from the
+       block's back-left top edge down to its front-right bottom edge. Same mark and colours as the banner. -->
+  <g transform="translate(256,246)">
+    <polygon points="-150,-65 0,170 -150,85" fill="#1d2840"/>
+    <polygon points="-150,-65 0,-150 150,85 0,170" fill="#2a3a5c"/>
+    <polyline points="-150,-65 0,-150 150,85 0,170 -150,-65" fill="none" stroke="#5ad1ff" stroke-width="9" stroke-linejoin="round"/>
+    <polyline points="-150,-65 -150,85 0,170" fill="none" stroke="#3b5a86" stroke-width="8" stroke-linejoin="round"/>
+    <g stroke="#ffd166" stroke-width="15" stroke-linecap="round">
+      <line x1="-62" y1="-48" x2="-8" y2="42"/>
+      <line x1="2" y1="-86" x2="56" y2="4"/>
+    </g>
+  </g>
+</svg>

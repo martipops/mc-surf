@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="540" viewBox="0 0 960 540" font-family="monospace">
+  <rect width="960" height="540" fill="#1e2530"/>
+  <text x="20" y="32" fill="#ffffff" font-size="18" font-weight="bold">How segments join (seen from above), and banking on a curve</text>
+  <g font-size="14" fill="#ffffff">
+    <!-- Smooth -->
+    <text x="40" y="80">Smooth (default)</text>
+    <path d="M40,200 L120,160 Q160,140 200,160 L260,200" stroke="#5b8fd9" stroke-width="10" fill="none" stroke-linecap="round"/>
+    <circle cx="160" cy="150" r="6" fill="#ffd34d"/>
+    <text x="40" y="240" fill="#bfcbe0" font-size="12">ridge keeps its direction</text>
+    <text x="40" y="256" fill="#bfcbe0" font-size="12">through the point: no seam</text>
+    <!-- Corner -->
+    <text x="320" y="80">Corner</text>
+    <path d="M320,200 L440,140 L540,200" stroke="#5b8fd9" stroke-width="10" fill="none" stroke-linejoin="miter"/>
+    <circle cx="440" cy="140" r="6" fill="#ffd34d"/>
+    <text x="320" y="240" fill="#bfcbe0" font-size="12">a sharp turn at the point</text>
+    <!-- Blend -->
+    <text x="610" y="80">Blend</text>
+    <path d="M610,170 L700,170" stroke="#5b8fd9" stroke-width="8" fill="none"/>
+    <path d="M700,170 L800,170" stroke="#7c9fd6" stroke-width="14" fill="none"/>
+    <path d="M800,170 L900,170" stroke="#a5854f" stroke-width="20" fill="none"/>
+    <circle cx="750" cy="170" r="6" fill="#ffd34d"/>
+    <text x="610" y="220" fill="#bfcbe0" font-size="12">width, slopes and block change</text>
+    <text x="610" y="236" fill="#bfcbe0" font-size="12">over a length you choose</text>
+    <!-- Branch -->
+    <text x="40" y="310">Branch / merge (3+ links)</text>
+    <path d="M40,440 L160,400" stroke="#5b8fd9" stroke-width="10" fill="none" stroke-linecap="round"/>
+    <path d="M160,400 Q220,380 280,350" stroke="#5b8fd9" stroke-width="10" fill="none" stroke-linecap="round"/>
+    <path d="M160,400 Q220,410 280,460" stroke="#d98a5b" stroke-width="10" fill="none" stroke-linecap="round"/>
+    <circle cx="160" cy="400" r="6" fill="#ffd34d"/>
+    <text x="40" y="490" fill="#bfcbe0" font-size="12">blue carries on smoothly (chosen);</text>
+    <text x="40" y="506" fill="#bfcbe0" font-size="12">orange starts its own ramp here</text>
+    <!-- Banking on a curve: cross-sections -->
+    <text x="380" y="310">Bank on a curve (cross-section, inside of the bend on the left)</text>
+    <g transform="translate(400,330)">
+      <line x1="0" y1="140" x2="160" y2="140" stroke="#3b4656" stroke-width="2"/>
+      <polygon points="20,140 80,50 140,140" fill="#5b8fd9"/>
+      <text x="22" y="165" fill="#bfcbe0" font-size="12">bank 0°</text>
+      <text x="4" y="40" fill="#bfcbe0" font-size="12">both faces 56°</text>
+    </g>
+    <g transform="translate(600,330)">
+      <line x1="0" y1="140" x2="160" y2="140" stroke="#3b4656" stroke-width="2"/>
+      <polygon points="40,140 70,50 150,140" fill="#5b8fd9"/>
+      <text x="22" y="165" fill="#bfcbe0" font-size="12">bank 12° in</text>
+      <text x="0" y="40" fill="#ffd34d" font-size="12">inside 72°: pushes harder</text>
+      <text x="0" y="24" fill="#bfcbe0" font-size="12">outside 48°: slower, still surfable</text>
+    </g>
+    <text x="400" y="525" fill="#bfcbe0" font-size="12">Bank is per point, blended along the segment: a ramp can twist.</text>
+  </g>
+</svg>

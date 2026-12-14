@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="360" viewBox="0 0 1280 360" role="img" aria-label="mc-surf">
+  <rect width="1280" height="360" rx="16" fill="#f4f7fb"/>
+  <g stroke="#e3e9f2" stroke-width="1">
+    <path d="M0 40H1280M0 80H1280M0 120H1280M0 160H1280M0 200H1280M0 240H1280M0 280H1280M0 320H1280"/>
+    <path d="M40 0V360M80 0V360M120 0V360M160 0V360M200 0V360M240 0V360M280 0V360M320 0V360M360 0V360M400 0V360"/>
+  </g>
+  <!-- the mark: an isometric block cut into a surf ramp -->
+  <g transform="translate(230,172) scale(0.82)">
+    <polygon points="-150,-65 0,170 -150,85" fill="#b9c8de"/>
+    <polygon points="-150,-65 0,-150 150,85 0,170" fill="#d6e1f0"/>
+    <polyline points="-150,-65 0,-150 150,85 0,170 -150,-65" fill="none" stroke="#1673b8" stroke-width="7" stroke-linejoin="round"/>
+    <polyline points="-150,-65 -150,85 0,170" fill="none" stroke="#7d98bd" stroke-width="6" stroke-linejoin="round"/>
+    <g stroke="#d98a00" stroke-width="12" stroke-linecap="round">
+      <line x1="-62" y1="-48" x2="-8" y2="42"/>
+      <line x1="2" y1="-86" x2="56" y2="4"/>
+    </g>
+  </g>
+  <text x="470" y="200" font-family="DejaVu Sans Mono, Menlo, Consolas, monospace" font-weight="bold" font-size="118" fill="#16202f">mc<tspan fill="#1673b8">-</tspan>surf</text>
+  <text x="476" y="258" font-family="DejaVu Sans Mono, Menlo, Consolas, monospace" font-size="24" fill="#4a5a70">NeoForge · Fabric · Minecraft 26.1.2 – 26.4 · <tspan fill="#a86a00">alpha</tspan></text>
+</svg>

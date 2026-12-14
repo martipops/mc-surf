@@ -1,0 +1,5 @@
+{
+  "replace": false,
+  "values": ["mcsurf:line_node", "mcsurf:arc_node", "mcsurf:spline_node",
+    "mcsurf:start_zone", "mcsurf:finish_zone", "mcsurf:checkpoint_zone", "mcsurf:reset_zone"]
+}

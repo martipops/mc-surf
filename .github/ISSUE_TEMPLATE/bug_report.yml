@@ -1,0 +1,55 @@
+name: Bug report
+description: Something doesn't work, crashes, or feels wrong.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting. mc-surf is in alpha, so real bug reports help a lot.
+        A map that doesn't import right has its own template.
+  - type: input
+    id: version
+    attributes:
+      label: mc-surf version
+      description: From the jar name or Mods screen, e.g. 0.1.0
+    validations:
+      required: true
+  - type: dropdown
+    id: loader
+    attributes:
+      label: Loader
+      options: [NeoForge, Fabric]
+    validations:
+      required: true
+  - type: dropdown
+    id: minecraft
+    attributes:
+      label: Minecraft version
+      options: ["26.1.2", "26.3", "26.4"]
+    validations:
+      required: true
+  - type: dropdown
+    id: where
+    attributes:
+      label: Where
+      options: [Single player, Multiplayer server, Both]
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what happened instead. Steps to reproduce if you can.
+    validations:
+      required: true
+  - type: textarea
+    id: mods
+    attributes:
+      label: Other mods and shaders
+      description: Their names and versions, or "none".
+  - type: textarea
+    id: logs
+    attributes:
+      label: Log or crash report
+      description: logs/latest.log or the crash report. For a rampbug, attach the run's .mcsr from mcsurf/history/ (press H in game).
+      render: text

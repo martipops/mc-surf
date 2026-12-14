@@ -1,0 +1,64 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="540" viewBox="0 0 960 540" font-family="monospace">
+  <!-- World behind, dimmed (the live preview stays visible) -->
+  <rect width="960" height="540" fill="#2a3442"/>
+  <polygon points="40,520 260,380 260,520" fill="#55606f"/>
+  <rect width="960" height="540" fill="#000000" fill-opacity="0.35"/>
+  <!-- Panel -->
+  <rect x="140" y="30" width="680" height="480" rx="4" fill="#c6c6c6" stroke="#ffffff" stroke-width="2"/>
+  <text x="160" y="58" fill="#3f3f3f" font-size="16" font-weight="bold">Ramp 3: settings</text>
+  <!-- Tabs -->
+  <rect x="160" y="70" width="110" height="28" fill="#a0a0a0"/><text x="190" y="89" fill="#3f3f3f" font-size="14">Point</text>
+  <rect x="274" y="70" width="110" height="28" fill="#a0a0a0"/><text x="296" y="89" fill="#3f3f3f" font-size="14">Segment</text>
+  <rect x="388" y="70" width="110" height="28" fill="#ffffff"/><text x="424" y="89" fill="#1f1f1f" font-size="14" font-weight="bold">Ramp</text>
+  <!-- Cross-section preview -->
+  <rect x="160" y="110" width="260" height="190" fill="#1e2530"/>
+  <text x="172" y="130" fill="#bfcbe0" font-size="12">cross-section</text>
+  <line x1="170" y1="270" x2="410" y2="270" stroke="#3b4656" stroke-width="2"/>
+  <polygon points="201,270 270,160 359,270" fill="#5b8fd9"/>
+  <line x1="270" y1="160" x2="270" y2="270" stroke="#ffffff" stroke-opacity="0.4" stroke-dasharray="4,4"/>
+  <text x="196" y="292" fill="#ffd34d" font-size="12">L 58°</text>
+  <text x="352" y="292" fill="#ffd34d" font-size="12">R 51°</text>
+  <text x="306" y="152" fill="#bfcbe0" font-size="12">bank 4°</text>
+  <!-- Controls -->
+  <g font-size="14" fill="#3f3f3f">
+    <text x="440" y="130">Width</text><rect x="560" y="116" width="200" height="20" fill="#8b8b8b"/><rect x="560" y="116" width="70" height="20" fill="#5b8fd9"/><text x="770" y="131">8.0</text>
+    <text x="440" y="164">Height</text><rect x="560" y="150" width="200" height="20" fill="#8b8b8b"/><rect x="560" y="150" width="62" height="20" fill="#5b8fd9"/><text x="770" y="165">5.0</text>
+    <text x="440" y="198">Left slope</text><rect x="560" y="184" width="200" height="20" fill="#8b8b8b"/><rect x="560" y="184" width="128" height="20" fill="#5b8fd9"/><text x="770" y="199">58°</text>
+    <text x="440" y="232">Right slope</text><rect x="560" y="218" width="200" height="20" fill="#8b8b8b"/><rect x="560" y="218" width="112" height="20" fill="#5b8fd9"/><text x="770" y="233">51°</text>
+    <text x="440" y="266">Sides</text>
+    <rect x="560" y="252" width="62" height="20" fill="#ffffff"/><text x="572" y="267">Both</text>
+    <rect x="626" y="252" width="62" height="20" fill="#a0a0a0"/><text x="638" y="267">Left</text>
+    <rect x="692" y="252" width="68" height="20" fill="#a0a0a0"/><text x="700" y="267">Right</text>
+    <text x="440" y="300">Ends</text>
+    <rect x="560" y="286" width="200" height="20" fill="#a0a0a0"/><text x="572" y="301">start open, end flat</text>
+  </g>
+  <!-- Block palette -->
+  <text x="160" y="330" fill="#3f3f3f" font-size="14">Block</text>
+  <g>
+    <rect x="160" y="340" width="34" height="34" fill="#7a7a7a" stroke="#ffffff" stroke-width="3"/>
+    <rect x="200" y="340" width="34" height="34" fill="#a5854f"/>
+    <rect x="240" y="340" width="34" height="34" fill="#cfe8f0" fill-opacity="0.8"/>
+    <rect x="280" y="340" width="34" height="34" fill="#3b5ba5"/>
+    <rect x="320" y="340" width="34" height="34" fill="#e9e9e9"/>
+    <rect x="360" y="340" width="34" height="34" fill="#9c3b3b"/>
+    <rect x="400" y="340" width="34" height="34" fill="#4a4a4a"/>
+    <rect x="440" y="340" width="34" height="34" fill="#c99a2e"/>
+    <text x="490" y="362" fill="#3f3f3f" font-size="13">stone bricks (scroll for more)</text>
+  </g>
+  <!-- Presets and copy/paste -->
+  <text x="160" y="404" fill="#3f3f3f" font-size="14">Presets</text>
+  <g font-size="13" fill="#3f3f3f">
+    <rect x="160" y="412" width="90" height="24" fill="#a0a0a0"/><text x="176" y="429">Classic</text>
+    <rect x="256" y="412" width="90" height="24" fill="#a0a0a0"/><text x="280" y="429">Steep</text>
+    <rect x="352" y="412" width="90" height="24" fill="#a0a0a0"/><text x="380" y="429">Wide</text>
+    <rect x="448" y="412" width="90" height="24" fill="#a0a0a0"/><text x="460" y="429">Transfer</text>
+    <rect x="544" y="412" width="90" height="24" fill="#a0a0a0"/><text x="556" y="429">Bhop pad</text>
+  </g>
+  <!-- Warning and buttons -->
+  <text x="160" y="466" fill="#a03030" font-size="13">Right side gets standable (44°) near point 4 at bank 8°+</text>
+  <g font-size="14" fill="#3f3f3f">
+    <rect x="490" y="474" width="80" height="26" fill="#a0a0a0"/><text x="508" y="492">Copy</text>
+    <rect x="576" y="474" width="80" height="26" fill="#a0a0a0"/><text x="592" y="492">Paste</text>
+    <rect x="662" y="474" width="140" height="26" fill="#ffffff"/><text x="712" y="492">Done</text>
+  </g>
+</svg>

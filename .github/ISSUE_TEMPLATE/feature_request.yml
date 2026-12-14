@@ -1,0 +1,16 @@
+name: Feature idea
+description: Something mc-surf could do.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: The idea
+      description: What you'd like, and what you'd use it for.
+    validations:
+      required: true
+  - type: textarea
+    id: now
+    attributes:
+      label: How you do it now
+      description: A workaround, or how another surf game or mod handles it.

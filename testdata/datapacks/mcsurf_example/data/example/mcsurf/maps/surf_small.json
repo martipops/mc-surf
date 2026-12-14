@@ -1,0 +1,20 @@
+{
+  "format": 1,
+  "name": "surf_small",
+  "author": "mc-surf example",
+  "description": "One ramp, from a datapack.",
+  "spawn": {"at": [0, 0, 0], "yaw": -90},
+  "brushes": [
+    {"box": [-4, -1, -6, 8, 0, 6], "color": "#6fb86f"},
+    {"ramp": {"box": [12, -14, -2, 70, -6, 10], "along": "x"}, "color": "#5b8fd9"},
+    {"box": [72, -20, -6, 84, -19, 6]}
+  ],
+  "zones": [
+    {"kind": "start", "box": [-4, 0, -6, 4, 4, 6], "to": [0, 0, 0], "yaw": -90},
+    {"kind": "end", "box": [74, -19, -6, 84, -15, 6], "to": [80, -19, 0], "yaw": -90},
+    {"kind": "teleport", "box": [-40, -50, -40, 120, -35, 40], "to": [0, 0, 0], "yaw": -90}
+  ],
+  "signs": [
+    {"at": [2, 1, -4], "yaw": -90, "lines": ["Hold A or D", "into the ramp"]}
+  ]
+}

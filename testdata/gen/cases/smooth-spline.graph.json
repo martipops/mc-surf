@@ -1,0 +1,7 @@
+{"format": 3, "nodes": [
+  {"id": 1, "at": [0, 70, 0], "kind": "spline", "width": 8, "height": 5, "joint": {"smooth": true, "cap": "pointed"}},
+  {"id": 2, "at": [16, 66, 6], "kind": "spline", "width": 8, "height": 5, "bank": 8, "joint": {"smooth": true, "tension": 0.4}},
+  {"id": 3, "at": [30, 62, -4], "kind": "spline", "width": 9, "height": 6, "joint": {"smooth": true, "tension": -0.5}},
+  {"id": 4, "at": [44, 58, 4], "kind": "line", "width": 9, "height": 6, "joint": {"smooth": true}},
+  {"id": 5, "at": [60, 54, 4], "kind": "line", "width": 9, "height": 6}
+], "links": [[1, 2], [2, 3], [3, 4], [4, 5]]}

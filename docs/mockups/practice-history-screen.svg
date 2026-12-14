@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="540" viewBox="0 0 960 540" font-family="monospace" xml:space="preserve">
+  <rect width="960" height="540" fill="#2a3442"/>
+  <rect width="960" height="540" fill="#000" fill-opacity="0.35"/>
+  <rect x="120" y="30" width="720" height="480" rx="4" fill="#c6c6c6" stroke="#fff" stroke-width="2"/>
+  <text x="140" y="58" fill="#3f3f3f" font-size="16" font-weight="bold">Run history: surf_utopia_v3   (48 of 50 kept, 3 starred)</text>
+  <!-- Filter buttons -->
+  <rect x="140" y="70" width="80" height="24" fill="#fff"/><text x="160" y="87" fill="#1f1f1f" font-size="13" font-weight="bold">All</text>
+  <rect x="224" y="70" width="110" height="24" fill="#a0a0a0"/><text x="238" y="87" fill="#3f3f3f" font-size="13">Flagged</text>
+  <rect x="338" y="70" width="110" height="24" fill="#a0a0a0"/><text x="352" y="87" fill="#3f3f3f" font-size="13">Finished</text>
+  <rect x="452" y="70" width="90" height="24" fill="#a0a0a0"/><text x="466" y="87" fill="#3f3f3f" font-size="13">Kept</text>
+  <!-- Header -->
+  <text x="150" y="118" fill="#3f3f3f" font-size="12">when      result      time      top u/s  marks</text>
+  <line x1="140" y1="124" x2="820" y2="124" stroke="#8a8a8a"/>
+  <!-- Rows -->
+  <rect x="140" y="128" width="680" height="24" fill="#ffffff"/>
+  <text x="150" y="145" fill="#1f1f1f" font-size="13">14:02:31  abandoned   0:41.212  2310     ⚑ 2 rampbug</text>
+  <text x="150" y="171" fill="#1f1f1f" font-size="13">14:01:05  finished    1:12.880  2650     -</text>
+  <text x="150" y="197" fill="#1f1f1f" font-size="13">13:58:40  practice    0:22.015  1880     ⚑ 1 speed loss</text>
+  <text x="150" y="223" fill="#1f1f1f" font-size="13">13:57:12  abandoned   0:09.450  1210     -</text>
+  <text x="150" y="249" fill="#7a5a00" font-size="13">13:40:03  finished ★  1:11.904  2700     -   (PB, kept)</text>
+  <text x="150" y="275" fill="#1f1f1f" font-size="13">13:38:51  abandoned   0:55.300  2400     ⚑ 1 rampbug</text>
+  <text x="150" y="301" fill="#6f6f6f" font-size="13">...</text>
+  <!-- Detail of the selected row -->
+  <rect x="140" y="320" width="680" height="120" fill="#1e2530"/>
+  <text x="152" y="342" fill="#bfcbe0" font-size="13">14:02:31, 2734 ticks at 66.67/s, scale 40 u/block, surf, normal style</text>
+  <text x="152" y="362" fill="#ffd34d" font-size="13">⚑ tick 1310  rampbug fix   2290 → 1120 u/s   normal (0.00, 0.62, 0.78)</text>
+  <text x="152" y="382" fill="#ffd34d" font-size="13">⚑ tick 2201  rampbug fix   2105 →  640 u/s   normal (0.71, 0.70, 0.00)</text>
+  <text x="152" y="410" fill="#8fa0b8" font-size="12">file: mcsurf/history/surf_utopia_v3/20261214-140231-abandoned.mcsr</text>
+  <text x="152" y="428" fill="#8fa0b8" font-size="12">agents: scripts/mcsr.py around &lt;file&gt; --event 1</text>
+  <!-- Buttons -->
+  <rect x="140" y="456" width="130" height="34" fill="#a0a0a0"/><text x="168" y="478" fill="#1f1f1f" font-size="14" font-weight="bold">Watch</text>
+  <rect x="280" y="456" width="130" height="34" fill="#a0a0a0"/><text x="300" y="478" fill="#1f1f1f" font-size="14">★ Keep</text>
+  <rect x="420" y="456" width="170" height="34" fill="#a0a0a0"/><text x="436" y="478" fill="#1f1f1f" font-size="14">Copy file path</text>
+  <rect x="690" y="456" width="130" height="34" fill="#a0a0a0"/><text x="728" y="478" fill="#1f1f1f" font-size="14">Done</text>
+  <text x="20" y="530" fill="#c0c8d4" font-size="12">Mockup 2: run history (H). Every attempt is saved; the newest 50 per course are kept, starred ones forever.</text>
+</svg>

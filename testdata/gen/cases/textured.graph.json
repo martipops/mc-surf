@@ -1,0 +1,4 @@
+{"format": 1, "nodes": [
+  {"id": 1, "at": [0, 64, 0], "kind": "line", "width": 8, "height": 5, "color": "#d96b5b", "texture": "minecraft:block/light_blue_concrete"},
+  {"id": 2, "at": [0, 56, 30], "kind": "line", "width": 8, "height": 5}
+], "links": [[1, 2]]}
