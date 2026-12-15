@@ -2940,6 +2940,14 @@ final class SelfTest {
         }
         if (ticks == PIPE_SHOT) shot(mc, "tube-inside");
         if (ticks == PIPE_REOPEN) NodeScreen.query(defPoints[0]);
+        // The server's answers wait to arrive (a slow machine, software GL), not a fixed number of ticks.
+        if (ticks == PIPE_HALF - 1) holdUntil("the reopened settings screen", () -> NodeScreen.shown() != null);
+        if (ticks == PIPE_HALVED - 1) {
+            holdUntil("the half-pipe on the settings screen", () -> {
+                var i = NodeScreen.shown();
+                return i != null && i.profile().profile().type() == net.martipops.surf.core.gen.Profile.Type.HALF_PIPE;
+            });
+        }
         if (ticks == PIPE_HALF) {
             var i = NodeScreen.shown();
             if (i != null) {

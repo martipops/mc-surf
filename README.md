@@ -39,6 +39,11 @@ a real CS:S server. Load a CS:S map you have, build your own ramps with blocks, 
 > worlds and times may not carry over between alpha builds. Players should run the same mc-surf version as the
 > server (a client with a different network protocol is turned away).
 
+<p align="center">
+  <img src="https://github.com/user-attachments/assets/4cd1f0df-5ea8-48d9-8a23-569b931241fe" width="80%" alt="Surfing a course built with the ramp builder">
+  <br><sub>Surfing a course built with the ramp builder. <a href="#gallery">The full run and more pictures</a></sub>
+</p>
+
 ## Features
 
 - **Source movement.** Surf and bhop modes at CS:S's 66.67 tick (or any rate you set), presets for CS:S,
@@ -61,6 +66,33 @@ a real CS:S server. Load a CS:S map you have, build your own ramps with blocks, 
   ([docs/maps.md](docs/maps.md), [docs/datapacks.md](docs/datapacks.md), [docs/api.md](docs/api.md)).
 
 Being planned: saving the maps you build, playing maps as miniatures, and exporting a map to Momentum Mod.
+
+## Gallery
+
+The full run from the clip above:
+
+https://github.com/user-attachments/assets/6de6ead4-a088-4d5e-9a7d-5cb6fe0213ea
+
+<table>
+  <tr>
+    <td width="50%"><img src="https://github.com/user-attachments/assets/1ef48b53-658f-454f-b2d2-98d2ea33d629" width="100%" alt="Surfing a ramp"><br><sub>Surfing a ramp</sub></td>
+    <td width="50%"><img src="https://github.com/user-attachments/assets/21616270-1704-4e55-acc8-de856ba53d20" width="100%" alt="A curving ramp ahead"><br><sub>A curving ramp ahead</sub></td>
+  </tr>
+  <tr>
+    <td colspan="2"><img src="https://github.com/user-attachments/assets/745c5289-52ca-4cc5-8128-9af02611a0c9" width="100%" alt="surf_utopia by Panzer, imported from CS:S, with a replay ghost"><br><sub>surf_utopia by Panzer</sub></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="https://github.com/user-attachments/assets/44353939-c95f-484a-9409-608419eedd72" width="100%" alt="A course built in a vanilla world"><br><sub>A course built in a vanilla world</sub></td>
+    <td width="50%"><img src="https://github.com/user-attachments/assets/6b54e83d-da8f-4038-9bc0-74e7c5a51219" width="100%" alt="The ramp builder: nodes with the Ramp Tool"><br><sub>The ramp builder: nodes with the Ramp Tool</sub></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="https://github.com/user-attachments/assets/874b665d-5df7-4eda-8d24-d5e97d8bc4e2" width="100%" alt="A node's settings"><br><sub>A node's settings (N)</sub></td>
+    <td width="50%"><img src="https://github.com/user-attachments/assets/f1193299-82a7-45b4-bb75-61b6e038a49c" width="100%" alt="A tube and a half-pipe"><br><sub>A tube and a half-pipe</sub></td>
+  </tr>
+  <tr>
+    <td colspan="2"><img src="https://github.com/user-attachments/assets/c3371fcf-16c3-4b86-ac9f-b733ffe69f1d" width="100%" alt="The built-in tutorial, racing your PB ghost"><br><sub>The built-in tutorial, racing your PB ghost</sub></td>
+  </tr>
+</table>
 
 ## Supported versions
 

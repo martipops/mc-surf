@@ -150,9 +150,24 @@ mute_test_clients() {
     mv "$tmp" "$f"
   done
 }
+# Test clients never touch the desktop: a test mode runs this whole script again inside its own Xvfb (xvfb-run picks
+# a free display and stops it when the script ends, failure included), with the desktop's Wayland and Hyprland
+# unset, so every client it starts draws there with GLFW on X11 (Mesa's software GL: slower, enough). Windows on the
+# desktop's outputs, moved away after they'd shown, were seen. The clients people play keep the desktop.
+# WAYLAND_DISPLAY is set to a socket that doesn't exist rather than only unset: a Gradle daemon started earlier
+# passes on its own environment (the desktop's WAYLAND_DISPLAY reached a client), but it does take ours over it.
+TEST_SCREEN="1280x720x24"
+NO_WAYLAND="mcsurf-test-no-wayland"
 case "${1:-sp}" in
   sp|fresh|mp|mp2|server|stop) ;;
-  *) mute_test_clients ;;
+  *)
+    if [ -z "${SURF_OWN_DISPLAY:-}" ]; then
+      command -v xvfb-run > /dev/null || { echo "play.sh: test modes need xvfb-run (xorg-server-xvfb)" >&2; exit 1; }
+      exec env -u HYPRLAND_INSTANCE_SIGNATURE WAYLAND_DISPLAY="$NO_WAYLAND" XDG_SESSION_TYPE=x11 SURF_OWN_DISPLAY=1 \
+        xvfb-run -a -s "-screen 0 $TEST_SCREEN -nolisten tcp" "$PWD/scripts/play.sh" "$@"
+    fi
+    mute_test_clients
+    ;;
 esac
 
 case "${1:-sp}" in
