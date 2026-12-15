@@ -1,5 +1,9 @@
 {
   "key.mcsurf.mode": "Movement mode (vanilla/surf/bhop)",
+  "key.mcsurf.modeSurf": "Mode: Surf",
+  "key.mcsurf.modeBhop": "Mode: Bhop",
+  "key.mcsurf.modeVanilla": "Mode: Vanilla",
+  "key.mcsurf.modeBuild": "Mode: Creative/Build (pauses a run where you are)",
   "key.mcsurf.reset": "Back to surf spawn",
   "key.mcsurf.saveloc": "Practice: save checkpoint",
   "key.mcsurf.tele": "Practice: go to current checkpoint",
@@ -61,7 +65,7 @@
   "mcsurf.configuration.history.tooltip": "Every attempt saved for the replay viewer (H)",
   "mcsurf.configuration.historyKeep": "Runs kept per course",
   "mcsurf.configuration.historyKeep.tooltip": "Attempts saved per course in mcsurf/history, the oldest deleted; kept (starred) ones never are. 0 saves none",
-  "key.mcsurf.pause": "Practice: pause / resume in place",
+  "key.mcsurf.pause": "Pause / resume in place (practice, or a run paused to build)",
   "key.mcsurf.cpPrev": "Practice: previous checkpoint",
   "key.mcsurf.cpNext": "Practice: next checkpoint",
   "key.mcsurf.build": "Practice: fly and build while paused",

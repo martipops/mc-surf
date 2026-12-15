@@ -17,7 +17,7 @@ import java.util.regex.Pattern;
  * Finds a map's textures: material name (as the BSP's texdata names it) → {@code materials/<name>.vmt} →
  * {@code $basetexture} → {@code .vtf} → a small decoded image. Looks in the map's own pakfile first (lump 40, a
  * zip), then in the game's VPKs, opened read-only. Nothing is written anywhere; the caller decides what to keep.
- * Private use: the images are the games' assets and stay on the user's machine.
+ * Private use: the images are the games' assets and stay on the player's machine.
  */
 public final class TextureLibrary {
     private static final int LUMP_PAKFILE = 40;

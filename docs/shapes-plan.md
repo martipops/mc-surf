@@ -79,7 +79,7 @@ choice, the **profile**, so the same points, links, arcs, splines, joints, defau
   - The inside clears width × height, the slot is open where it should be, bank turns it, and flipping a quarter-pipe
     mirrors it.
   - Saving and loading keeps it, and an old file loads as RAMP.
-- **Rampbug:**
+- **Rampbug (with the rampbug work):**
   - **Fuzz worlds:** tube, slotted tube, half-pipe, quarter-pipe, straight and curved, seeded on the steep inside
     panels (RampbugFuzzTest). Counts reported for the fixed tracer and for CS:S mode.
   - **Split check:** the same tube cut twice as fine along its length must step identically (aligned seams are the
@@ -93,7 +93,7 @@ choice, the **profile**, so the same points, links, arcs, splines, joints, defau
 ## Order of work
 
 1. Core: Node fields, the profile geometry in Generator, unit tests, and the Graph format.
-2. Rampbug: fuzz worlds and the split check, with numbers.
+2. Rampbug: fuzz worlds and the split check, numbers to the rampbug work.
 3. Network and server: NodeInfo, NodePanel and Builder (the quick ops: Profile cycle, scale with wall).
 4. Client: N screen rows, the radial slice, HUD and describe.
 5. Self-test legs, docs/generators.md.

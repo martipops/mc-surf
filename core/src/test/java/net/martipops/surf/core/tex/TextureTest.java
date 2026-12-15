@@ -17,7 +17,7 @@ import java.util.Set;
 import net.martipops.surf.core.bsp.BspReader;
 import org.junit.jupiter.api.Test;
 
-/** VTF decoding on hand-made files, and the whole lookup on a real map with the user's CS:S install (if present). */
+/** VTF decoding on hand-made files, and the whole lookup on a real map with a local CS:S install (if present). */
 class TextureTest {
     private static final int HEADER = 80;
     private static final Path STEAM = Path.of(System.getProperty("user.home"), ".local", "share", "Steam", "steamapps", "common");

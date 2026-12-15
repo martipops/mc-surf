@@ -4,6 +4,10 @@ license="${mod_license}"
 modId="${mod_id}"
 version="${mod_version}"
 displayName="${mod_name}"
+# logoFile for the older NeoForge; 26.3 shows a square icon from iconFile (and with it there, doesn't warn
+# about logoFile).
+logoFile="assets/mcsurf/icon.png"
+iconFile="assets/mcsurf/icon.png"
 description='''
 Source-style surf and bunnyhop movement as a mode you toggle, sloped ramps you can build, and Counter-Strike: Source surf maps imported as ramps.
 '''

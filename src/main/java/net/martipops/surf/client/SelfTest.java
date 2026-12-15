@@ -134,7 +134,36 @@ final class SelfTest {
     private static final int RB_FIXED = RESET_LANDED + 4, RB_CSS = RB_FIXED + 50, RB_GAP = RB_CSS + 50, RB_BUILD = 0,
         RB_SURF = RB_BUILD + 25, RB_KICK = RB_SURF + 1, RB_WATCH = 20;
     private static final double RB_SPEED = 1500, RB_KEEP = 0.9;
-    private static final int END = RB_GAP + RB_KICK + RB_WATCH + 4;
+    /*
+     * The build pause (Creative/Build mid-run), the last leg (it ends wherever the Nether trip brings the player
+     * back): on the bonus course, a run is held a few ticks out of the start; frozen (state, timer) while the
+     * player flies off, then the run's mode key goes on from exactly the frozen state and timer; the run finishes,
+     * and its finish never reaches the server.
+     */
+    private static final int BP_AT = RB_GAP + RB_KICK + RB_WATCH + 4, BP_ZONES = BP_AT + 4, BP_GO = BP_ZONES + 6, BP_HOLD = BP_GO + 12,
+        BP_MOVE = BP_HOLD + 3, BP_CHECK = BP_MOVE + 10, BP_RESUME = BP_CHECK + 1, BP_FINISH = BP_RESUME + 50, BP_AGAIN = BP_FINISH + 2,
+        BP_GO2 = BP_AGAIN + 20, BP_CREATIVE = BP_GO2 + 12, BP_HELD = BP_CREATIVE + 6, BP_DROPPED = BP_HELD + 20,
+        // Refused creative (survival, the asks never sent): held, never falling, still paused after the wait.
+        BP_REFUSE = BP_DROPPED + 4, BP_GO3 = BP_REFUSE + 20, BP_ASK = BP_GO3 + 12, BP_WAITING = BP_ASK + 10,
+        BP_GAVE_UP = BP_ASK + (int) Math.ceil(ClientPhysics.CREATIVE_WAIT_SECONDS * 20) + 10, BP_GO_ON = BP_GAVE_UP + 1,
+        // Late creative: asked, then B at once; when it lands, it's undone and the run isn't paused again.
+        BP_LATE = BP_GO_ON + 4, BP_LATE_LANDED = BP_LATE + 30,
+        // A server mode change while held: the hold is dropped. Then a dimension change while held: dropped too.
+        BP_SERVER = BP_LATE_LANDED + 4, BP_SERVER_SEEN = BP_SERVER + 10, BP_DIM = BP_SERVER_SEEN + 20, BP_DIM_GO = BP_DIM + 12,
+        BP_DIM_SEEN = BP_DIM_GO + 30, BP_TIDY = BP_DIM_SEEN + 60, BP_SETTLED = BP_TIDY + 20;
+    /** The trip home from the Nether: asked every this many ticks, and done this long before the check. */
+    private static final int BP_HOME_EVERY = 10, BP_HOME_SETTLE = 15;
+    /** The survival part's protection: Resistance V (no damage at all), for longer than the leg runs. */
+    private static final int BP_SAFE_SECONDS = 60, FULL_RESISTANCE = 4;
+    /** Blocks the refused-creative check allows the held player to drift (none: they mustn't fall). */
+    private static final double BP_HELD_DRIFT = 1e-6;
+    private static boolean buildPauseOk;
+    private static net.martipops.surf.core.MoveState bpFrozen;
+    private static long bpTicks;
+    private static net.minecraft.world.phys.Vec3 bpAt, bpHome;
+    /** The player object before the dimension change (it must be replaced). */
+    private static LocalPlayer bpPlayer;
+    private static final int END = BP_SETTLED + 4;
     private static boolean rbFixedOk, rbCssOk, rbGapOk;
     private static long rbFixesFrom;
     private static int rbEventsFrom;
@@ -190,8 +219,12 @@ final class SelfTest {
             double yaw = velAngle + OPTIMAL_STRAFE_ANGLE - 180;
             return new MoveInput(0, 400, yaw, 0, true, false);
         }
-        // Walk forward (+X) out of the bonus start and into its end.
+        // Walk forward (+X) out of the bonus start and into its end (the build pause leg's run too, paused or not).
         if (ticks >= BONUS_GO && ticks < BONUS_GO + BONUS_WALK) return new MoveInput(BONUS_KEY, 0, -90, 0, false, false);
+        if (ticks >= BP_GO && ticks < BP_FINISH || ticks >= BP_GO2 && ticks < BP_HELD || ticks >= BP_GO3 && ticks < BP_ASK
+            || ticks >= BP_DIM && ticks < BP_DIM_GO) {
+            return new MoveInput(BONUS_KEY, 0, -90, 0, false, false);
+        }
         // Hold jump only (auto bunnyhop) through the push: airborne, ground friction doesn't eat the exit speed.
         if (ticks >= PUSH_GO && ticks < PUSH_CHECK) return new MoveInput(0, 0, -90, 0, true, false);
         // The rampbug leg's surfs: as the surf leg, hold A (into the ramp) only while sliding down it.
@@ -435,6 +468,7 @@ final class SelfTest {
         historyCheck(mc, p);
         viewerCheck(mc, p);
         pauseCheck(mc, p);
+        buildPauseCheck(mc, p);
         rampbugCheck(mc, p, RB_FIXED, false);
         rampbugCheck(mc, p, RB_CSS, true);
         gapCheck(mc, p);
@@ -442,14 +476,14 @@ final class SelfTest {
             boolean surfOk = surfOnRamp > surfTicks * 0.8 && surfAlong > SURF_ENTRY_SPEED * 0.85;
             boolean bhopOk = groundMaxSpeed > 280;
             String maps = MAP.isEmpty() ? "" : ", maps " + (mapsListed > 0 && mapBrushes > 0 && spawnAgrees && reloadAgrees && placeOk ? "PASS" : "FAIL");
-            log("RESULT surf %s, bhop %s, tool %s, timer %s, spline %s, replay %s, practice %s, styles %s, gen %s, blocks %s, panel %s, zones %s, scaffold %s, cost %s, api %s, keys %s, bonus %s, push %s, check %s, history %s, viewer %s, pause %s, checkpoints %s, defaults %s, rampbug %s, pipes %s%s",
+            log("RESULT surf %s, bhop %s, tool %s, timer %s, spline %s, replay %s, practice %s, styles %s, gen %s, blocks %s, panel %s, zones %s, scaffold %s, cost %s, api %s, keys %s, bonus %s, push %s, check %s, history %s, viewer %s, pause %s, checkpoints %s, defaults %s, rampbug %s, pipes %s, buildpause %s%s",
                 surfOk ? "PASS" : "FAIL",
                 bhopOk ? "PASS" : "FAIL", toolOk ? "PASS" : "FAIL", timerOk ? "PASS" : "FAIL", splineOk ? "PASS" : "FAIL", replayOk ? "PASS" : "FAIL",
                 practiceOk ? "PASS" : "FAIL", boardOk && styleOk && rulesOk ? "PASS" : "FAIL", genOk ? "PASS" : "FAIL", blockOk ? "PASS" : "FAIL",
                 panelOk ? "PASS" : "FAIL", zoneOk ? "PASS" : "FAIL", scaffoldOk ? "PASS" : "FAIL", costOk && costPoint != net.martipops.surf.net.SurfNet.NodeInfo.NO_NODE ? "PASS" : "FAIL", apiOk ? "PASS" : "FAIL", keysOk ? "PASS" : "FAIL", bonusOk ? "PASS" : "FAIL", pushOk ? "PASS" : "FAIL", cheatOk ? "PASS" : "FAIL",
                 historyOk ? "PASS" : "FAIL", viewerOk ? "PASS" : "FAIL", pauseOk ? "PASS" : "FAIL", checkpointsOk ? "PASS" : "FAIL",
                 defaultsOk && defaultsBefore != null ? "PASS" : "FAIL", rbFixedOk && rbCssOk && rbGapOk ? "PASS" : "FAIL",
-                pipesOk && defaultsBefore != null ? "PASS" : "FAIL", maps);
+                pipesOk && defaultsBefore != null ? "PASS" : "FAIL", buildPauseOk ? "PASS" : "FAIL", maps);
             SurfClient.setMode(SurfMode.VANILLA);
             // The load test leg (play.sh loadtest-26.3) runs after the result, on a dev server only.
             if (!LOADTEST || mc.getSingleplayerServer() != null) quit(mc);
@@ -1162,6 +1196,199 @@ final class SelfTest {
             Practice.endPractice();
             SurfClient.setMode(SurfMode.VANILLA);
             p.getAbilities().flying = true;
+        }
+    }
+
+    /** The build pause leg (see BP_AT): hold a run, fly off, go on from exactly where it froze, finish unranked. */
+    private static void buildPauseCheck(Minecraft mc, LocalPlayer p) {
+        if (ticks == BP_AT) {
+            mc.setScreen(null);
+            SurfClient.setMode(SurfMode.SURF);
+            p.getAbilities().flying = false;
+            p.connection.sendCommand("surf selftest ground");
+        }
+        if (ticks == BP_ZONES) {
+            apiFinish = null;
+            net.martipops.surf.server.ServerSurf.lastRefusal = null;
+            ClientPhysics.lastBuiltFinish = -1;
+            p.connection.sendCommand("surf selftest bonus");
+        }
+        if (ticks == BP_HOLD) {
+            RunTimer.State before = ClientPhysics.timer.state();
+            String msg = SurfClient.buildMode(mc);
+            bpFrozen = ClientPhysics.pausedState() == null ? null : ClientPhysics.pausedState().copy();
+            bpTicks = ClientPhysics.timer.ticks();
+            bpAt = bpFrozen == null ? p.position() : new net.minecraft.world.phys.Vec3(bpFrozen.pos.x, bpFrozen.pos.y, bpFrozen.pos.z)
+                .scale(ClientConfig.blocksPerUnit());
+            buildPauseOk = before == RunTimer.State.RUNNING && ClientPhysics.runHeld() && ClientPhysics.building() && bpTicks > 0;
+            boolean still = p.getDeltaMovement().lengthSqr() == 0 && p.position().distanceTo(bpAt) < 1e-9;
+            buildPauseOk &= still;
+            log("buildpause: %s; timer was %s at %d steps, run %s, %s (%s)", msg, before, bpTicks, ClientPhysics.runHeld() ? "held" : "NOT HELD",
+                still ? "stopped at the frozen spot" : "NOT STOPPED at " + pos(p), buildPauseOk ? "ok" : "WRONG");
+        }
+        if (ticks == BP_MOVE) p.setPos(p.getX(), p.getY() + BUILD_SHIFT, p.getZ());
+        if (ticks == BP_CHECK) {
+            boolean frozen = ClientPhysics.timer.ticks() == bpTicks && ClientPhysics.timer.state() == RunTimer.State.RUNNING;
+            boolean flew = p.getY() - bpAt.y > BUILD_SHIFT * 0.9 && p.getAbilities().flying && ClientPhysics.building();
+            boolean ok = frozen && flew && same(ClientPhysics.pausedState(), bpFrozen);
+            buildPauseOk &= ok;
+            log("buildpause: after %d ticks the timer is %s (%d steps), flying %s, %.2f blocks up (%s)", BP_CHECK - BP_HOLD,
+                frozen ? "frozen" : "MOVED", ClientPhysics.timer.ticks(), p.getAbilities().flying, p.getY() - bpAt.y, ok ? "ok" : "WRONG");
+        }
+        if (ticks == BP_RESUME) {
+            String msg = SurfClient.pickMode(SurfMode.SURF);
+            boolean restored = same(ClientPhysics.snapshot(), bpFrozen) && p.position().distanceTo(bpAt) < 1e-9
+                && ClientPhysics.timer.ticks() == bpTicks && ClientPhysics.timer.state() == RunTimer.State.RUNNING;
+            boolean ok = restored && !ClientPhysics.paused() && !ClientPhysics.building() && !p.getAbilities().flying && ClientPhysics.builtDuringRun();
+            buildPauseOk &= ok;
+            log("buildpause: %s; position, velocity and timer %s (%s)", msg, restored ? "restored" : "DIFFER", ok ? "ok" : "WRONG");
+        }
+        if (ticks == BP_FINISH) {
+            RunTimer t = ClientPhysics.timer;
+            boolean finished = t.state() == RunTimer.State.FINISHED && ClientPhysics.lastBuiltFinish == t.ticks() && t.ticks() > bpTicks;
+            // Singleplayer: the server must have heard no finish at all (none counted, none refused).
+            boolean sp = mc.getSingleplayerServer() != null;
+            boolean unsent = !sp || apiFinish == null && net.martipops.surf.server.ServerSurf.lastRefusal == null;
+            boolean ok = finished && unsent;
+            buildPauseOk &= ok;
+            log("buildpause: timer %s at %d steps, kept off the boards %s, server %s (%s)", t.state(), t.ticks(),
+                ClientPhysics.lastBuiltFinish == t.ticks() ? "yes" : "NO", !sp ? "not checked (multiplayer)" : unsent ? "heard nothing" : "HEARD A FINISH",
+                ok ? "ok" : "WRONG");
+        }
+        // Again in survival, back from the bonus start: /gamemode creative mid-run holds the run as the key does, and
+        // R drops it (the run over, the game mode as it was).
+        if (ticks == BP_AGAIN) {
+            // Survival in the flat test world has slimes: nothing may hurt the player while the leg holds them still.
+            p.connection.sendCommand(String.format(Locale.ROOT, "effect give @s minecraft:resistance %d %d true", BP_SAFE_SECONDS, FULL_RESISTANCE));
+            p.connection.sendCommand("gamemode survival");
+            SurfClient.resetRun();
+        }
+        if (ticks == BP_CREATIVE) p.connection.sendCommand("gamemode creative");
+        if (ticks == BP_HELD) {
+            boolean ok = ClientPhysics.runHeld() && ClientPhysics.building() && p.getAbilities().flying;
+            buildPauseOk &= ok;
+            log("buildpause: /gamemode creative mid-run: run %s, building %s, flying %s (%s)", ClientPhysics.runHeld() ? "held" : "NOT HELD",
+                ClientPhysics.building(), p.getAbilities().flying, ok ? "ok" : "WRONG");
+            SurfClient.resetRun();
+        }
+        if (ticks == BP_DROPPED) {
+            var gm = mc.gameMode == null ? null : mc.gameMode.getPlayerMode();
+            boolean ok = !ClientPhysics.paused() && !ClientPhysics.runHeld() && !ClientPhysics.building()
+                && ClientPhysics.timer.state() != RunTimer.State.FINISHED && gm == net.minecraft.world.level.GameType.SURVIVAL;
+            buildPauseOk &= ok;
+            log("buildpause: R dropped the held run: paused %s, timer %s, game mode %s (%s)", ClientPhysics.paused(), ClientPhysics.timer.state(), gm,
+                ok ? "ok" : "WRONG");
+        }
+        refusedCreativeCheck(mc, p);
+        lateAndDroppedCheck(mc, p);
+        if (ticks == BP_TIDY) {
+            ClientPhysics.refuseGameModeForTest = false;
+            p.connection.sendCommand("effect clear @s minecraft:resistance");
+            p.connection.sendCommand("surf selftest bonus clear");
+            p.connection.sendCommand("gamemode creative");
+            SurfClient.setMode(SurfMode.VANILLA);
+        }
+        if (ticks == BP_TIDY + 2) p.getAbilities().flying = true;
+        if (ticks == BP_SETTLED) {
+            // Back in the overworld for whatever runs after the result (the load test); where on the course doesn't
+            // matter, as this leg is the last.
+            boolean home = p.level().dimension() == net.minecraft.world.level.Level.OVERWORLD;
+            buildPauseOk &= home;
+            log("buildpause: back in %s at %s, %.1f blocks from where it left (%s)", p.level().dimension().identifier(), pos(p),
+                p.position().distanceTo(bpHome), home ? "ok" : "WRONG");
+        }
+    }
+
+    /** Whether the held run is exactly as it froze: the state, the player at its spot, the timer. */
+    private static boolean heldAsFrozen(LocalPlayer p) {
+        return same(ClientPhysics.pausedState(), bpFrozen) && p.position().distanceTo(bpAt) < BP_HELD_DRIFT
+            && ClientPhysics.timer.ticks() == bpTicks && ClientPhysics.runHeld();
+    }
+
+    /** Freezes the run as the Creative/Build key does, keeping what it froze for the checks. */
+    private static String holdRun(Minecraft mc, LocalPlayer p) {
+        String msg = SurfClient.buildMode(mc);
+        bpFrozen = ClientPhysics.pausedState() == null ? null : ClientPhysics.pausedState().copy();
+        bpTicks = ClientPhysics.timer.ticks();
+        bpAt = bpFrozen == null ? p.position() : new net.minecraft.world.phys.Vec3(bpFrozen.pos.x, bpFrozen.pos.y, bpFrozen.pos.z)
+            .scale(ClientConfig.blocksPerUnit());
+        return msg;
+    }
+
+    /** The server refuses creative (in survival): the run is held where it froze, never falls, and goes on exactly. */
+    private static void refusedCreativeCheck(Minecraft mc, LocalPlayer p) {
+        if (ticks == BP_REFUSE) {
+            ClientPhysics.refuseGameModeForTest = true;
+            SurfClient.resetRun();
+        }
+        if (ticks == BP_ASK) log("buildpause: refused creative: %s", holdRun(mc, p));
+        if (ticks == BP_WAITING || ticks == BP_GAVE_UP) {
+            boolean ok = heldAsFrozen(p) && !ClientPhysics.building() && !p.getAbilities().flying;
+            buildPauseOk &= ok;
+            log("buildpause: refused creative, %s: run %s, building %s, %s (%s)", ticks == BP_WAITING ? "waiting" : "after the wait",
+                ClientPhysics.runHeld() ? "held" : "NOT HELD", ClientPhysics.building(),
+                p.position().distanceTo(bpAt) < BP_HELD_DRIFT ? "held at the frozen spot" : "MOVED to " + pos(p), ok ? "ok" : "WRONG");
+        }
+        if (ticks == BP_GO_ON) {
+            ClientPhysics.refuseGameModeForTest = false;
+            String msg = Practice.togglePause();
+            boolean ok = same(ClientPhysics.snapshot(), bpFrozen) && ClientPhysics.timer.ticks() == bpTicks
+                && ClientPhysics.timer.state() == RunTimer.State.RUNNING && !ClientPhysics.paused();
+            buildPauseOk &= ok;
+            log("buildpause: %s; state and timer %s (%s)", msg, ok ? "as they froze" : "DIFFER", ok ? "ok" : "WRONG");
+        }
+    }
+
+    /**
+     * Creative asked for, then B before it lands: when it does, it's undone and the run isn't paused again. Then a
+     * server mode change, and a dimension change (a new player object), each drop a held run.
+     */
+    private static void lateAndDroppedCheck(Minecraft mc, LocalPlayer p) {
+        if (ticks == BP_LATE) {
+            String held = holdRun(mc, p);
+            String msg = Practice.togglePause();
+            log("buildpause: late creative: %s, then %s", held, msg);
+        }
+        if (ticks == BP_LATE_LANDED) {
+            var gm = mc.gameMode == null ? null : mc.gameMode.getPlayerMode();
+            boolean ok = !ClientPhysics.paused() && !ClientPhysics.building() && ClientPhysics.timer.state() == RunTimer.State.RUNNING
+                && gm == net.minecraft.world.level.GameType.SURVIVAL;
+            buildPauseOk &= ok;
+            log("buildpause: after the late creative: paused %s, timer %s, game mode %s (%s)", ClientPhysics.paused(), ClientPhysics.timer.state(),
+                gm, ok ? "ok" : "WRONG");
+        }
+        if (ticks == BP_SERVER) {
+            ClientPhysics.refuseGameModeForTest = true;
+            log("buildpause: server mode change: %s", holdRun(mc, p));
+            p.connection.sendCommand("surf mode bhop");
+        }
+        if (ticks == BP_SERVER_SEEN) {
+            boolean ok = SurfClient.mode() == SurfMode.BHOP && !ClientPhysics.paused() && !ClientPhysics.runHeld()
+                && ClientPhysics.timer.state() != RunTimer.State.RUNNING;
+            buildPauseOk &= ok;
+            log("buildpause: the server made it %s: paused %s, timer %s (%s)", SurfClient.mode().label(), ClientPhysics.paused(),
+                ClientPhysics.timer.state(), ok ? "ok" : "WRONG");
+            SurfClient.setMode(SurfMode.SURF);
+            SurfClient.resetRun();
+        }
+        if (ticks == BP_DIM_GO) {
+            log("buildpause: dimension change: %s", holdRun(mc, p));
+            bpHome = p.position();
+            bpPlayer = p;
+            p.connection.sendCommand("execute in minecraft:the_nether run tp @s ~ 120 ~");
+        }
+        if (ticks == BP_DIM_SEEN) {
+            boolean replaced = p != bpPlayer;
+            boolean ok = replaced && !ClientPhysics.paused() && !ClientPhysics.runHeld() && !ClientPhysics.building();
+            buildPauseOk &= ok;
+            log("buildpause: in %s, the player %s: paused %s, run held %s (%s)", p.level().dimension().identifier(),
+                replaced ? "replaced" : "NOT REPLACED", ClientPhysics.paused(), ClientPhysics.runHeld(), ok ? "ok" : "WRONG");
+            bpPlayer = null;
+        }
+        // Home again, asked again until it's done (a command sent while the new dimension still loads can be lost).
+        if (ticks >= BP_DIM_SEEN && ticks < BP_TIDY - BP_HOME_SETTLE && (ticks - BP_DIM_SEEN) % BP_HOME_EVERY == 0
+            && p.level().dimension() != net.minecraft.world.level.Level.OVERWORLD) {
+            p.connection.sendCommand(String.format(Locale.ROOT, "execute in minecraft:overworld run tp @s %.3f %.3f %.3f", bpHome.x, bpHome.y, bpHome.z));
         }
     }
 

@@ -69,11 +69,11 @@ Found under Iris:
   What's left is one log line from Iris.
 - **Not yet checked by eye:** whether brushes cast shadows in the shader's shadow pass (custom entity geometry
   may be left out of it), and how translucent things look (zone outlines, spline previews). These are on the
-  checklist for the user.
+  playtest checklist.
 
 ## Upstream bug notes
 
-Not filed; here in case the user wants to.
+Not filed; here in case someone wants to.
 
 **Cyberware Port (NeoForge, 26.1.2-1.7.0): ClassCastException rendering a Mannequin**
 

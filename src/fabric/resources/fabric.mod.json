@@ -5,6 +5,7 @@
   "name": "${name}",
   "description": "Source-style surf and bhop movement: a fixed-rate physics mode, sloped ramp brushes, CS:S map import, run timer.",
   "license": "${license}",
+  "icon": "assets/mcsurf/icon.png",
   "environment": "*",
   "entrypoints": {
     "main": ["net.martipops.surf.fabric.SurfFabric"],

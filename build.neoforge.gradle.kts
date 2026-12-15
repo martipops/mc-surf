@@ -156,10 +156,9 @@ tasks.withType<JavaCompile>().configureEach {
     options.compilerArgs.add("-Xlint:unchecked")
 }
 
-// Third-party maps are never bundled by default: a jar built for anyone else holds no .bsp. A local build for your
-// own use can opt in (-Pmcsurf.bundleMaps=true or SURF_BUNDLE_MAPS=1): then the maps in the repo's maps/ folder
-// (gitignored) go in the jar at /mcsurf/maps/ with an index, and the mod copies them into an empty maps folder on
-// first start (server/MapSeed.java).
+// The CS:S maps in the repo's maps/ folder (gitignored) go in the jar at /mcsurf/maps/ with an index; the mod copies
+// them into an empty maps folder on first start (server/MapSeed.java). Only when asked for (-Pmcsurf.bundleMaps=true
+// or SURF_BUNDLE_MAPS=1), for one's own jars: they're third-party maps, never in a release or CI build.
 val bundleMapsOn = (providers.gradleProperty("mcsurf.bundleMaps").orNull ?: providers.environmentVariable("SURF_BUNDLE_MAPS").orNull)
     .let { it == "true" || it == "1" }
 val bundledMaps = rootProject.fileTree("maps") { include("*.bsp"); if (!bundleMapsOn) exclude("**") }

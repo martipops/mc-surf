@@ -38,12 +38,15 @@ LOAD_TICK_MS=50
 # The test players' offline-mode uuids (fresh_server's ops.json): any other player file after the load test is a bot's.
 SURFDEV_UUID=2200cafb-ca84-3427-b585-2ddd718f0c71
 SURFER_UUID=217bf74e-82bf-3a95-b227-324dea5274a9
-# The map the self-tests load (typed without .bsp, as players do); SURF_SELFTEST_MAP= skips the map part. No map
-# ships with the repo: by default it's surf_beginner if you put that in maps/ yourself, else the map part is skipped.
+# This script builds jars for this machine only, so they carry the maps/ folder's .bsp files (the self-tests check
+# seeding them); a release or CI build never does (build.*.gradle.kts). SURF_BUNDLE_MAPS=0 leaves them out here too.
+export SURF_BUNDLE_MAPS="${SURF_BUNDLE_MAPS-1}"
+# The map the self-tests load (typed without .bsp, as players do); SURF_SELFTEST_MAP= skips the map part, as does a
+# checkout without it in maps/ (the maps aren't in the repo).
 DEFAULT_SELFTEST_MAP=surf_beginner
 [ -f "maps/$DEFAULT_SELFTEST_MAP.bsp" ] || DEFAULT_SELFTEST_MAP=
 export SURF_SELFTEST_MAP="${SURF_SELFTEST_MAP-$DEFAULT_SELFTEST_MAP}"
-SELFTEST_PASS="RESULT surf PASS, bhop PASS, tool PASS, timer PASS, spline PASS, replay PASS, practice PASS, styles PASS, gen PASS, blocks PASS, panel PASS, zones PASS, scaffold PASS, cost PASS, api PASS, keys PASS, bonus PASS, push PASS, check PASS, history PASS, viewer PASS, pause PASS, checkpoints PASS, defaults PASS, rampbug PASS, pipes PASS"
+SELFTEST_PASS="RESULT surf PASS, bhop PASS, tool PASS, timer PASS, spline PASS, replay PASS, practice PASS, styles PASS, gen PASS, blocks PASS, panel PASS, zones PASS, scaffold PASS, cost PASS, api PASS, keys PASS, bonus PASS, push PASS, check PASS, history PASS, viewer PASS, pause PASS, checkpoints PASS, defaults PASS, rampbug PASS, pipes PASS, buildpause PASS"
 [ -n "$SURF_SELFTEST_MAP" ] && SELFTEST_PASS="$SELFTEST_PASS, maps PASS"
 mkdir -p "$LOGS"
 

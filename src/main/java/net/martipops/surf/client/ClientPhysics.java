@@ -142,10 +142,38 @@ public final class ClientPhysics {
     private static boolean building;
     /** Build mode switched the game mode to creative: back to this on resume (null: it didn't). */
     private static net.minecraft.world.level.GameType buildFrom;
-    /** Build mode asked for creative: fly as soon as the server grants it. */
-    private static boolean buildFlyPending;
+    /**
+     * Build mode asked for creative and waits for it: the player stays held at the paused spot (never falls), and
+     * flies once the server grants flight, or stays paused if it doesn't by buildWaitUntil (System.nanoTime).
+     */
+    private static boolean buildWaiting;
+    private static long buildWaitUntil;
+    /** How long build mode waits for the server to grant creative before giving up, seconds. */
+    static final double CREATIVE_WAIT_SECONDS = 3;
+    /**
+     * The game modes this client asked the server for and hasn't seen arrive yet (until askedUntil), so a change it
+     * asked for is never taken for someone else's switch to creative.
+     */
+    private static final java.util.ArrayDeque<net.minecraft.world.level.GameType> asked = new java.util.ArrayDeque<>();
+    private static long askedUntil;
+    /** Build mode ended while its creative was still on the way: the game mode to go back to once it lands. */
+    private static net.minecraft.world.level.GameType restoreTo;
+    /** The self-test's stand-in for a server that refuses /gamemode: asks are recorded but never sent. */
+    static boolean refuseGameModeForTest;
     /** The first step after a resume is marked (core/Marks.RESUMED) in run history. */
     private static boolean resumedPending;
+    /**
+     * The pause holds a run (a build pause: the Creative/Build key, or creative mid-run): its timer and recording are
+     * kept as they froze, and go on from there on resume. False for a practice pause, which drops the run.
+     */
+    private static boolean runHeld;
+    /**
+     * The run went on after a build pause: it still times and finishes, but never goes to the boards (the map may
+     * have changed under it, and the server's clock saw the pause). Cleared when the next run starts.
+     */
+    private static boolean builtDuringRun;
+    /** The game mode last seen while a movement mode ran (a switch to creative mid-run is seen by its change). */
+    private static net.minecraft.world.level.GameType lastGameMode;
 
     static boolean paused() {
         return paused != null;
@@ -186,14 +214,71 @@ public final class ClientPhysics {
         owner.xRotO = pausedPitch;
         paused = null;
         resumedPending = true;
+        // A held run goes on from its frozen timer and recording, but no longer counts for the boards.
+        if (runHeld()) builtDuringRun = true;
+        runHeld = false;
         place(owner, state.pos.mul(ClientConfig.blocksPerUnit()), state, ClientConfig.blocksPerUnit());
         return true;
     }
 
-    /** Ends a pause without going back (R, a mode change, leaving): nothing restored. */
+    /** Ends a pause without going back (R, a mode change, leaving): nothing restored, a held run dropped. */
     static void dropPause() {
         endBuild();
+        if (runHeld) {
+            timer.reset();
+            recorder.reset();
+        }
+        runHeld = false;
         paused = null;
+    }
+
+    /**
+     * Whether the pause holds a run, frozen to go on from (a build pause). Only while its timer still runs and
+     * practice is off: anything that reset the timer meanwhile (a style or physics change, a saved location, the
+     * server stopping the run, the replay viewer) leaves a practice pause, not a run to resume.
+     */
+    static boolean runHeld() {
+        return runHeld && timer.state() == RunTimer.State.RUNNING && !Practice.active();
+    }
+
+    /** Whether this run went on after a build pause: it won't count for the boards. */
+    static boolean builtDuringRun() {
+        return builtDuringRun;
+    }
+
+    /** The last finish kept off the boards for a build pause, in steps (-1: none yet), for the self-test. */
+    static long lastBuiltFinish = -1;
+
+    /**
+     * Creative/Build: mid-run, the run stops where it is (position, velocity, view, timer and recording kept, nothing
+     * steps) and the player flies from that spot to build; the pause key or the run's mode key goes on with it
+     * exactly, R drops it. Not mid-run: a practice pause and build mode. from: the game mode to go back to on resume
+     * when the player already switched to creative (null: build mode switches, and back, itself). The message to
+     * show, or null outside a movement mode.
+     */
+    static String buildPause(net.minecraft.world.level.GameType from) {
+        if (state == null || owner == null) return null;
+        if (building || buildWaiting) return "Already building: " + SurfClient.key(SurfClient.PAUSE_KEY) + " goes on from where you paused";
+        boolean run = paused == null && timer.state() == RunTimer.State.RUNNING && !Practice.active();
+        if (run) {
+            ClientHistory.end();
+            paused = state.copy();
+            pausedYaw = owner.getYRot();
+            pausedPitch = owner.getXRot();
+            runHeld = true;
+        } else if (paused == null) {
+            String msg = Practice.togglePause();
+            if (paused == null) return msg;
+        }
+        // A full stop at the exact frozen spot (place lands the player there; build mode takes off from it, standing
+        // still, none of the run's speed carried into the flight).
+        double s = ClientConfig.blocksPerUnit();
+        place(owner, paused.pos.mul(s), paused, s);
+        String build = toggleBuild();
+        if (from != null && buildFrom == null && from != net.minecraft.world.level.GameType.CREATIVE) buildFrom = from;
+        return runHeld ? "Run paused at " + RunTimer.format(timer.ticks() / ClientConfig.effectivePhysics().tickRate()) + ". " + build
+            + ". " + SurfClient.key(SurfClient.PAUSE_KEY) + " goes on from here, R drops it (a run you built during isn't ranked)"
+            : "Paused (practice). " + build;
     }
 
     /**
@@ -202,34 +287,85 @@ public final class ClientPhysics {
      */
     static String toggleBuild() {
         if (paused == null || owner == null) return "Build mode works while paused";
-        if (building) {
+        if (building || buildWaiting) {
             endBuild();
-            place(owner, state.pos.mul(ClientConfig.blocksPerUnit()), state, ClientConfig.blocksPerUnit());
+            place(owner, paused.pos.mul(ClientConfig.blocksPerUnit()), paused, ClientConfig.blocksPerUnit());
             return "Back at the paused spot (still paused)";
         }
-        building = true;
-        written = null;
-        Minecraft mc = Minecraft.getInstance();
-        if (!owner.getAbilities().mayfly && mc.gameMode != null) {
-            buildFrom = mc.gameMode.getPlayerMode();
-            owner.connection.sendCommand("gamemode creative");
+        if (owner.getAbilities().mayfly) {
+            takeOff(owner);
+            return "Building: fly and build; the pause key puts you back where you paused";
         }
-        // Flying once the game mode allows it (now, or when the server's switch to creative arrives: see frame).
-        owner.getAbilities().flying = owner.getAbilities().mayfly;
-        buildFlyPending = !owner.getAbilities().mayfly;
-        return buildFrom == null ? "Building: fly and build; the pause key puts you back where you paused"
-            : "Building: switching to creative (if you may); the pause key puts you back where you paused";
+        // Creative first: held at the paused spot until the server grants it (frame), so nobody falls meanwhile.
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.gameMode == null) return "Can't build here: no game mode";
+        buildFrom = mc.gameMode.getPlayerMode();
+        askGameMode(net.minecraft.world.level.GameType.CREATIVE);
+        buildWaiting = true;
+        buildWaitUntil = System.nanoTime() + (long) (CREATIVE_WAIT_SECONDS * 1e9);
+        return "Asking for creative to build: held here until it comes";
     }
 
+    /** Build mode starts: Minecraft's flight from where the player is held, standing still. */
+    private static void takeOff(LocalPlayer p) {
+        building = true;
+        buildWaiting = false;
+        written = null;
+        p.setDeltaMovement(Vec3.ZERO);
+        // Minecraft ends flight for a player on the ground: paused mid-stride, they take off from where they stand.
+        p.setOnGround(false);
+        p.getAbilities().flying = true;
+    }
+
+    /** Sends /gamemode, remembering it was asked for here (or only remembers it, for the self-test's refusal). */
+    private static void askGameMode(net.minecraft.world.level.GameType m) {
+        asked.add(m);
+        askedUntil = System.nanoTime() + (long) (CREATIVE_WAIT_SECONDS * 1e9);
+        if (owner != null && !refuseGameModeForTest) owner.connection.sendCommand("gamemode " + m.getName());
+    }
+
+    /**
+     * Build mode ends (or its wait): back to the game mode it left, now if creative arrived, or once the creative
+     * still on the way lands (restoreTo). A refused creative leaves nothing to undo.
+     */
     private static void endBuild() {
-        if (!building) return;
-        building = false;
-        buildFlyPending = false;
-        if (owner != null) {
-            owner.getAbilities().flying = false;
-            if (buildFrom != null) owner.connection.sendCommand("gamemode " + buildFrom.getName());
+        if (!building && !buildWaiting) return;
+        if (owner != null && building) owner.getAbilities().flying = false;
+        Minecraft mc = Minecraft.getInstance();
+        var gm = mc.gameMode == null ? null : mc.gameMode.getPlayerMode();
+        if (buildFrom != null) {
+            // Still on the way: undone once it lands (watchGameMode). Landed: undone now.
+            if (asked.contains(net.minecraft.world.level.GameType.CREATIVE) && gm != net.minecraft.world.level.GameType.CREATIVE) restoreTo = buildFrom;
+            else if (gm != buildFrom) askGameMode(buildFrom);
         }
+        building = false;
+        buildWaiting = false;
         buildFrom = null;
+    }
+
+    /**
+     * Each frame: a change of game mode is either one asked for here (taken off the list; a creative that lands
+     * after build mode ended is undone) or someone else's, and a switch to creative mid-run holds the run (as the
+     * Creative/Build key). Asks the server never answered are forgotten after CREATIVE_WAIT_SECONDS.
+     */
+    private static void watchGameMode(Minecraft mc, LocalPlayer p) {
+        net.minecraft.world.level.GameType gm = mc.gameMode == null ? null : mc.gameMode.getPlayerMode();
+        if (gm != lastGameMode && gm != null) {
+            boolean ours = asked.remove(gm);
+            if (ours && gm == net.minecraft.world.level.GameType.CREATIVE && restoreTo != null && !building) {
+                askGameMode(restoreTo);
+                restoreTo = null;
+            } else if (!ours && gm == net.minecraft.world.level.GameType.CREATIVE && lastGameMode != null && !building && !buildWaiting
+                && paused == null && timer.state() == RunTimer.State.RUNNING && !Practice.active()) {
+                String msg = buildPause(lastGameMode);
+                if (msg != null) p.sendOverlayMessage(net.minecraft.network.chat.Component.literal(msg));
+            }
+        }
+        lastGameMode = gm;
+        if (!asked.isEmpty() && System.nanoTime() > askedUntil) {
+            asked.clear();
+            restoreTo = null;
+        }
     }
 
     /** A copy of the movement state (saveloc), or null outside a movement mode. */
@@ -272,6 +408,7 @@ public final class ClientPhysics {
         long now = System.nanoTime();
         double s = ClientConfig.blocksPerUnit();
         if (state == null || owner != p) enter(p, s);
+        watchGameMode(mc, p);
         if (mc.isPaused() || paused != null || ReplayView.active()) {
             lastNanos = now;
             accumulator = 0;
@@ -281,10 +418,18 @@ public final class ClientPhysics {
             if (building) {
                 written = null;
                 resetAck = Practice.NO_RESET; // R while building: practice stays on (it ends with an R after building)
-                // The switch to creative for build mode arrived: take off.
-                if (buildFlyPending && p.getAbilities().mayfly) {
-                    p.getAbilities().flying = true;
-                    buildFlyPending = false;
+            }
+            // Waiting for creative, held at the paused spot: take off once flight is granted, or stay paused.
+            if (buildWaiting) {
+                if (p.getAbilities().mayfly) {
+                    takeOff(p);
+                    p.sendOverlayMessage(net.minecraft.network.chat.Component.literal("Creative: fly and build; "
+                        + SurfClient.key(SurfClient.PAUSE_KEY) + " goes back to where you paused"));
+                } else if (now > buildWaitUntil) {
+                    buildWaiting = false;
+                    buildFrom = null;
+                    p.sendOverlayMessage(net.minecraft.network.chat.Component.literal("Creative wasn't granted: still paused here; "
+                        + SurfClient.key(SurfClient.PAUSE_KEY) + " goes on"));
                 }
             }
             return;
@@ -449,15 +594,28 @@ public final class ClientPhysics {
             return;
         }
         RunTimer.Event e = timer.step(inStart, inEnd, touchedCheckpoints);
+        // A new run (back in the start, or the timer reset): it counts again.
+        if (timer.state() == RunTimer.State.IN_START || timer.state() == RunTimer.State.IDLE) builtDuringRun = false;
         if (e != null) {
-            SurfClient.onTimerEvent(e);
-            net.martipops.surf.api.SurfClientApi.fireRun(e);
+            if (builtDuringRun && e.type() == RunTimer.EventType.FINISHED) {
+                // Built during: the time is shown, but no finish goes to the server (no board, no PB recording).
+                lastBuiltFinish = e.ticks();
+                if (owner != null) {
+                    owner.sendOverlayMessage(net.minecraft.network.chat.Component.literal("Finished " + RunTimer.format(e.ticks() / cfg.tickRate)
+                        + ": not ranked (you built during this run)"));
+                }
+                if (SelfTest.ON) SelfTest.log("finish kept off the boards (built during the run): %d steps", e.ticks());
+            } else {
+                SurfClient.onTimerEvent(e);
+                // Not for a finish kept off the boards: to other mods, a finish is one that counted.
+                net.martipops.surf.api.SurfClientApi.fireRun(e);
+            }
         }
-        ClientHistory.step(state, in, timer, e, true, false);
+        ClientHistory.step(state, in, timer, e, true, builtDuringRun);
         HistoryGhost.step(state.pos.x * s, state.pos.y * s, state.pos.z * s, timer, cfg.tickRate);
         recorder.step(frame(s, in), timer, e, cfg.tickRate);
         RunRecorder.Run run = recorder.takeFinished();
-        if (run != null) upload(run, cfg);
+        if (run != null && !builtDuringRun) upload(run, cfg);
     }
 
     /** This step as a replay frame, in Minecraft blocks and degrees (the server turns it into the map's units). */
@@ -491,6 +649,8 @@ public final class ClientPhysics {
     }
 
     private static void enter(LocalPlayer p, double s) {
+        // A new player object (a dimension change, a respawn): a pause, and any run it held, belonged to the old one.
+        if (owner != null && owner != p) dropPause();
         state = new MoveState();
         Vec3 pos = p.position();
         Vec3 v = p.getDeltaMovement();
@@ -509,6 +669,7 @@ public final class ClientPhysics {
     private static void exit(LocalPlayer p) {
         ClientHistory.end();
         dropPause();
+        lastGameMode = null;
         if (p != null && p == owner) {
             // Keep the momentum into vanilla movement.
             double s = ClientConfig.blocksPerUnit();

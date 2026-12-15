@@ -1,7 +1,7 @@
 # Run history, replay viewer and practice: the plan
 
-Rampbugs are hard to reproduce, so the last runs are saved automatically, so that anyone can see exactly what went
-wrong and where. Also a pause/checkpoint system that helps building:
+The ask (12-14): rampbugs are hard to reproduce, so save the last runs automatically, so that anyone can see
+exactly what went wrong and where. Also a pause/checkpoint system that helps building:
 freeze in the air with a key, fly off and build, save checkpoints, and resume.
 
 Mockups: `docs/mockups/practice-paused-hud.png`, `practice-history-screen.png`, `practice-replay-viewer.png`.
@@ -38,7 +38,7 @@ Mockups: `docs/mockups/practice-paused-hud.png`, `practice-history-screen.png`, 
 5. **Marks.** `core/Marks` holds the bits of a per-step `MoveState.marks`, which Tick.step clears:
    - RAMPBUG_FIX: the existing unbug counter went up this step.
    - SPEED_LOSS: horizontal speed fell by over 30% and over 200 u/s in one airborne step.
-   - DETECTOR (4) and the cause bits from 8 up belong to the in-game rampbug detector.
+   - DETECTOR (4) and the cause bits from 8 up belong to the in-game rampbug detector (agreed 12-14).
    - TELEPORT, PAUSE_RESUME: these say where the trace jumps.
 6. **Replay viewer**, a screen that doesn't pause the game.
    - The world stays live, the movement freezes, and the camera comes loose. A Camera mixin places it, so the
@@ -69,7 +69,23 @@ Mockups: `docs/mockups/practice-paused-hud.png`, `practice-history-screen.png`, 
      Resume puts the player back at the frozen spot with the frozen velocity.
    - All of these mark the run as practice: the timer is off until R, so it can't reach the leaderboard. The
      server's run verification stays as it is (a paused run wouldn't re-simulate either).
+   - **Creative/Build mid-run** (its mode key, or switching to creative any other way: a command, F3+N, the
+     server) pauses the *run* instead (`ClientPhysics.buildPause`). The player stops dead at that spot and flies
+     from there, and the run is held: the position, velocity, view, timer and recording freeze as they are, and
+     nothing steps. B, or the run's own mode key, goes on from exactly the frozen state and timer. R drops the run
+     (back to the start), as does another mode. A run you built during still times and finishes, but its finish is
+     never sent: no board, no PB recording, shown as "not ranked (built during)". The map may have changed under
+     it, and the server's clock saw the pause anyway. Not mid-run, the key is a practice pause plus build mode; in
+     vanilla movement, it's creative.
+   - Where flight needs creative, build mode asks for it and the player stays held at the paused spot until the
+     server grants it: nobody falls. Refused or unanswered for 3 s (`CREATIVE_WAIT_SECONDS`), it stays paused,
+     and B goes on as before. Game modes asked for here are told apart from someone else's switch, so a creative
+     that lands after B is undone, not taken for a new pause. A server mode change, a new player object (a
+     dimension change, a respawn) or anything that resets the timer (a style or physics change, a saved location,
+     the replay viewer) drops the hold: what's left is at most a practice pause.
 10. **Keys** are rebindable (Controls → Surf). Defaults: B pause, K checkpoint, [ and ] cycle, O build, H history.
+    V cycles the movement modes; Mode: Surf, Mode: Bhop, Mode: Vanilla and Mode: Creative/Build each pick one, and
+    are unbound until set. A mode's own key while in it changes nothing (the run keeps going), or goes on from a pause.
     None of these are vanilla bindings (P would clash with Social Interactions). The old saveloc key becomes K, and the old tele key (go to the current
     checkpoint) stays unbound.
 

@@ -931,7 +931,8 @@ public final class SurfCommands {
         String typed = all.substring(cut).toLowerCase(Locale.ROOT);
         com.mojang.brigadier.suggestion.SuggestionsBuilder last = b.createOffset(b.getStart() + cut);
         for (String f : Ghosts.files(server)) {
-            String n = f.substring(0, f.length() - Ghosts.EXTENSION.length());
+            // A saved run without its extension (Ghosts.play adds it back).
+            String n = f.endsWith(Ghosts.EXTENSION) ? f.substring(0, f.length() - Ghosts.EXTENSION.length()) : f;
             if (n.toLowerCase(Locale.ROOT).startsWith(typed)) last.suggest(n);
         }
         return last.buildFuture();

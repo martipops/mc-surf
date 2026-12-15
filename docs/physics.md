@@ -456,6 +456,7 @@ reproduce by hand, so it's hunted by a fuzzer (below).
 Public sources only: READMEs, write-ups, changelogs, issue and PR titles. No code was copied: rngfix and MomSurfFix
 are GPL-3.0, and Momentum Mod's game code is under a custom Source SDK-based licence. Everything below is described
 in our own words and was re-derived.
+
 | Fix | Where | What it changes | Why |
 |---|---|---|---|
 | **rngfix** (jason-e; GPL-3.0; CS:S and CS:GO, needs DHooks) | [repo](https://github.com/jason-e/rngfix), [tech.md](https://github.com/jason-e/rngfix/blob/master/tech.md) | Six cvars, all on by default. *downhill*: a landing within the 2 u ground check that never touched the slope gets the velocity a clip on it would give, if that's faster. *uphill*: predicts a collision with a landable incline this tick and stops the move just short of it, so the landing keeps its speed. *edge*: the same "just don't collide" shift when the tick would hit ground and then end with nothing under it (you can jump off the edge). *triggerjump*: fires triggers in the ≤ 2 u gap under a landing. *telehop*: a teleport that fires in the same tick as a collision gets the uncollided velocity back. *stairs* (surf_ maps only): a hit on a vertical face with a step within 18 u is stepped up, velocity kept. | Movement "RNG": the 2 u ground snap and tick timing make landings, edges and teleports come out differently each time. It **makes no rampbug claim**: [issue #3](https://github.com/jason-e/rngfix/issues/3) ("stuck on surf ramp") is open. It replaces the older *slopefix* (downhill landing speed). |

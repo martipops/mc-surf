@@ -44,7 +44,7 @@ ghost from the start zone automatically.
   `built-minecraft_overworld`. Positions are Source units at 40 per block from the world origin. `/surf clear`
   deletes these runs along with the course, so a new course is never raced by an old one.
 
-Replays are the user's data: never commit them (`replays/` is gitignored).
+Replays are players' own data: never commit them (`replays/` is gitignored).
 
 ## Format, version 1
 

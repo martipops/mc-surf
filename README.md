@@ -112,12 +112,13 @@ Defaults; change them in Options > Controls > Surf.
 | M | Map menu |
 | K | Practice: save a checkpoint |
 | [ / ] | Practice: previous / next checkpoint |
-| B | Practice: pause in place, and resume |
+| B | Pause in place, and resume (practice, or a run paused to build) |
 | O | Practice: fly off and build while paused |
 | H | Run history and replay viewer |
 | N | Settings of the ramp node you look at |
 | U | Builder quick menu |
 | Z / Y | Builder undo / redo (while holding a builder item) |
+| (unbound) | Straight to a mode: Surf, Bhop, Vanilla, or Creative/Build (pauses a run where you are) |
 | (unbound) | Show the leaderboard while held; go to the current checkpoint |
 
 ## FAQ

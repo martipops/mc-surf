@@ -67,8 +67,17 @@ public final class SurfClient {
     static final KeyMapping REDO_KEY = new KeyMapping("key.mcsurf.redo", InputConstants.Type.KEYSYM, InputConstants.KEY_Y, CATEGORY);
     /** The builder's radial quick menu on the point looked at. */
     static final KeyMapping QUICK_KEY = new KeyMapping("key.mcsurf.quick", InputConstants.Type.KEYSYM, InputConstants.KEY_U, CATEGORY); // not G: vanilla's quick actions
-    public static final List<KeyMapping> KEYS = List.of(MODE_KEY, RESET_KEY, MAPS_KEY, SAVELOC_KEY, TELE_KEY, BOARD_KEY, NODE_KEY,
-        UNDO_KEY, REDO_KEY, QUICK_KEY, PAUSE_KEY, CP_PREV_KEY, CP_NEXT_KEY, BUILD_KEY, HISTORY_KEY);
+    /**
+     * One key per mode, unbound until set in Controls (V stays the cycle). Creative/Build mid-run holds the run where
+     * it is and flies from there (ClientPhysics.buildPause); the run's own mode key, like the pause key, goes on.
+     */
+    static final KeyMapping MODE_SURF_KEY = new KeyMapping("key.mcsurf.modeSurf", InputConstants.Type.KEYSYM, InputConstants.UNKNOWN.getValue(), CATEGORY);
+    static final KeyMapping MODE_BHOP_KEY = new KeyMapping("key.mcsurf.modeBhop", InputConstants.Type.KEYSYM, InputConstants.UNKNOWN.getValue(), CATEGORY);
+    static final KeyMapping MODE_VANILLA_KEY = new KeyMapping("key.mcsurf.modeVanilla", InputConstants.Type.KEYSYM, InputConstants.UNKNOWN.getValue(), CATEGORY);
+    static final KeyMapping MODE_BUILD_KEY = new KeyMapping("key.mcsurf.modeBuild", InputConstants.Type.KEYSYM, InputConstants.UNKNOWN.getValue(), CATEGORY);
+    public static final List<KeyMapping> KEYS = List.of(MODE_KEY, MODE_SURF_KEY, MODE_BHOP_KEY, MODE_VANILLA_KEY, MODE_BUILD_KEY, RESET_KEY,
+        MAPS_KEY, SAVELOC_KEY, TELE_KEY, BOARD_KEY, NODE_KEY, UNDO_KEY, REDO_KEY, QUICK_KEY, PAUSE_KEY, CP_PREV_KEY, CP_NEXT_KEY, BUILD_KEY,
+        HISTORY_KEY);
     /** The HUD layer's id. */
     public static final Identifier HUD = Identifier.fromNamespaceAndPath(SurfMod.ID, "hud");
 
@@ -102,6 +111,10 @@ public final class SurfClient {
         WelcomeScreen.showIfNew(mc);
         Hints.tick(mc, mode);
         while (MODE_KEY.consumeClick()) setMode(mode.next());
+        while (MODE_SURF_KEY.consumeClick()) mc.player.sendOverlayMessage(Component.literal(pickMode(SurfMode.SURF)));
+        while (MODE_BHOP_KEY.consumeClick()) mc.player.sendOverlayMessage(Component.literal(pickMode(SurfMode.BHOP)));
+        while (MODE_VANILLA_KEY.consumeClick()) mc.player.sendOverlayMessage(Component.literal(pickMode(SurfMode.VANILLA)));
+        while (MODE_BUILD_KEY.consumeClick()) mc.player.sendOverlayMessage(Component.literal(buildMode(mc)));
         while (MAPS_KEY.consumeClick()) Platform.toServer(new SurfNet.RequestMaps());
         while (NODE_KEY.consumeClick()) {
             if (BuildView.picked() != null) Hints.did(Hints.Hint.POINT_KEYS);
@@ -291,11 +304,39 @@ public final class SurfClient {
         return selection;
     }
 
+    /**
+     * A mode's own key: another mode switches (a held run is dropped); this mode's goes on from a pause (a held run,
+     * or practice), and otherwise changes nothing (the run so far keeps going). The message to show.
+     */
+    static String pickMode(SurfMode m) {
+        if (m != mode) {
+            setMode(m);
+            return "Movement: " + m.label();
+        }
+        if (m.active() && ClientPhysics.paused()) return Practice.togglePause();
+        return "Movement: " + m.label() + " (already)";
+    }
+
+    /**
+     * The Creative/Build key: in surf or bhop, holds the run (or pauses, for practice) and flies from where you are
+     * (ClientPhysics.buildPause); in vanilla movement, creative. The message to show.
+     */
+    static String buildMode(Minecraft mc) {
+        String msg = ClientPhysics.buildPause(null);
+        if (msg != null) return msg;
+        if (mc.gameMode != null && mc.gameMode.getPlayerMode() == net.minecraft.world.level.GameType.CREATIVE) return "Creative (already)";
+        mc.player.connection.sendCommand("gamemode creative");
+        return "Creative (if you may)";
+    }
+
     /** Switches mode here and tells the server, which then lets this player move by their own physics. */
     static void setMode(SurfMode m) {
         ClientConfig.ensureLoaded();
-        // The history attempt so far was in the old mode: it ends here (its header says which).
-        if (m != mode) ClientHistory.end();
+        // The history attempt so far was in the old mode: it ends here (its header says which); so does a pause.
+        if (m != mode) {
+            ClientHistory.end();
+            ClientPhysics.dropPause();
+        }
         mode = m;
         ClientPhysics.timer.reset();
         ClientPhysics.sync.reset();
@@ -350,7 +391,10 @@ public final class SurfClient {
     public static void onMode(SurfNet.Mode p) {
         ClientConfig.ensureLoaded();
         SurfMode m = SurfMode.byId(p.mode());
-        if (m != mode) ClientHistory.end(); // the attempt so far was in the old mode
+        if (m != mode) {
+            ClientHistory.end(); // the attempt so far was in the old mode
+            ClientPhysics.dropPause(); // so is a pause, and any run it held
+        }
         mode = m;
         // The server names a style only to overrule ours (one its rules don't allow).
         Style s = Style.byId(p.style());
@@ -461,8 +505,13 @@ public final class SurfClient {
     /** The paused banner (with its keys) at the top, and the saved checkpoints at the right while paused. */
     private static void practicePanel(GuiGraphicsExtractor g, Minecraft mc) {
         if (!ClientPhysics.paused()) return;
-        String title = ClientPhysics.building() ? "PAUSED: building" : "PAUSED (practice)";
-        String keys = ClientPhysics.building()
+        boolean run = ClientPhysics.runHeld();
+        String title = run ? (ClientPhysics.building() ? "RUN PAUSED: building" : "RUN PAUSED")
+            : ClientPhysics.building() ? "PAUSED: building" : "PAUSED (practice)";
+        String keys = run
+            ? key(PAUSE_KEY) + " go on with the run from where it paused · " + key(RESET_KEY) + " drop it · " + key(BUILD_KEY)
+                + (ClientPhysics.building() ? " back to the spot without going" : " build")
+            : ClientPhysics.building()
             ? key(PAUSE_KEY) + " back to the paused spot and go · " + key(BUILD_KEY) + " back without going"
             : key(PAUSE_KEY) + " resume · " + key(SAVELOC_KEY) + " save checkpoint · " + key(CP_PREV_KEY) + " " + key(CP_NEXT_KEY)
                 + " checkpoints · " + key(BUILD_KEY) + " build";
@@ -556,6 +605,8 @@ public final class SurfClient {
         if (Practice.active() && !zones.isEmpty()) return "Practice (timer off, R to reset)";
         String line = timerState(t, rate);
         if (line == null) return null;
+        if (ClientPhysics.runHeld()) line += "  (paused)";
+        else if (ClientPhysics.builtDuringRun() && t.state() != RunTimer.State.IN_START) line += "  (not ranked: built during)";
         int track = ClientPhysics.timerTrack();
         if (style != Style.NORMAL) line = "[" + style.label + "] " + line;
         return track == Zone.MAIN ? line : "[" + Zone.trackName(track) + "] " + line;
