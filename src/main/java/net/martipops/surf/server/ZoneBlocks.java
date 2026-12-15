@@ -96,14 +96,14 @@ public final class ZoneBlocks {
             case START, FINISH -> {
                 Optional<Zone> old = kind != ZoneBlock.Kind.START ? Optional.empty() : replacing != null ? Optional.of(replacing) : start(level, track);
                 made = new Zone(0, b[0], b[1], b[2], b[3], b[4], b[5], cx, y, cz, yaw, zk, 0).withTrack(track);
-                ServerSurf.setTimerZone(level, made);
+                ServerSurf.setTimerZone(level, made, true);
                 if (kind == ZoneBlock.Kind.START) reaimResets(level, old.orElse(null), made);
             }
             case CHECKPOINT -> {
                 int n = index >= 1 ? index : zoneAt(level, b, kind).filter(z -> z.track() == track).map(Zone::index)
                     .orElseGet(() -> nextCheckpoint(level, track));
                 made = new Zone(0, b[0], b[1], b[2], b[3], b[4], b[5], cx, y, cz, yaw, zk, n).withTrack(track);
-                ServerSurf.setTimerZone(level, made);
+                ServerSurf.setTimerZone(level, made, true);
             }
             case RESET -> {
                 Optional<Zone> start = start(level, sendsTo);
@@ -122,15 +122,66 @@ public final class ZoneBlocks {
 
     /** The number after the highest checkpoint on this track. */
     public static int nextCheckpoint(ServerLevel level, int track) {
-        return ServerSurf.zones(level.dimension()).stream().filter(z -> z.kind() == Zone.Kind.CHECKPOINT && z.track() == track)
+        return ServerSurf.zones(level.dimension()).stream()
+            .filter(z -> z.group() == net.martipops.surf.core.Tracks.BUILT && z.kind() == Zone.Kind.CHECKPOINT && z.track() == track)
             .mapToInt(Zone::index).max().orElse(0) + 1;
     }
 
-    /** A zone block is gone: its zone goes with it (a reset zone's, too). */
+    /** Whether a loaded map has timer zones on this track (any group above 0): it's the map's, not the builder's. */
+    public static boolean mapsTrack(ServerLevel level, int track) {
+        return ServerSurf.zones(level.dimension()).stream().anyMatch(z -> z.group() > 0 && z.timer() && z.track() == track);
+    }
+
+    /**
+     * The track a zone item's new zone goes on, or NO_TRACK (every one taken). A zone placed never replaces one: a
+     * Start or Finish goes on the first track (main, then the bonuses) that has none of its kind and isn't a map's,
+     * so the second Start beside a main route is Bonus 1's and the route keeps working (its settings move it). A
+     * Checkpoint goes on the first track, not a map's, with a start the builder placed (else the first not a map's).
+     */
+    public static int placingTrack(ServerLevel level, ZoneBlock.Kind kind) {
+        Zone.Kind zk = zoneKind(kind);
+        for (int t = Zone.MAIN; t <= Zone.MAX_TRACK; t++) {
+            if (mapsTrack(level, t)) continue;
+            int track = t;
+            boolean taken = ServerSurf.zones(level.dimension()).stream().anyMatch(z -> z.kind() == zk && z.track() == track);
+            if (kind == ZoneBlock.Kind.CHECKPOINT ? builtStart(level, t) : !taken) return t;
+        }
+        if (kind != ZoneBlock.Kind.CHECKPOINT) return NO_TRACK;
+        for (int t = Zone.MAIN; t <= Zone.MAX_TRACK; t++) if (!mapsTrack(level, t)) return t;
+        return NO_TRACK;
+    }
+
+    public static final int NO_TRACK = -1;
+
+    /** The track a new reset sends you to: the first with a start the builder placed, else the main one. */
+    public static int resetTarget(ServerLevel level) {
+        for (int t = Zone.MAIN; t <= Zone.MAX_TRACK; t++) if (builtStart(level, t)) return t;
+        return Zone.MAIN;
+    }
+
+    private static boolean builtStart(ServerLevel level, int track) {
+        return ServerSurf.zones(level.dimension()).stream().anyMatch(z -> z.kind() == Zone.Kind.START && z.group() == 0 && z.track() == track);
+    }
+
+    /**
+     * The builder's resets that send you to this start and to no other (a start where another one is keeps them):
+     * they go with it when it's removed, or they'd send you on to where it was.
+     */
+    public static java.util.List<Zone> aimedAt(ServerLevel level, Zone start) {
+        java.util.List<Zone> all = ServerSurf.zones(level.dimension());
+        boolean another = all.stream().anyMatch(z -> z != start && z.kind() == Zone.Kind.START && sameDest(z, start));
+        if (another) return java.util.List.of();
+        return all.stream().filter(z -> z.kind() == Zone.Kind.TELEPORT && z.group() == 0 && sameDest(z, start)).toList();
+    }
+
+    /** A zone block is gone: its zone goes with it (a reset zone's, too; a start's resets, see aimedAt). */
     public static void removed(ServerLevel level, BlockPos pos, ZoneBlock.Kind kind) {
         double[] b = box(pos);
         Zone.Kind zk = zoneKind(kind);
-        ServerSurf.removeZones(level, z -> z.kind() == zk && z.group() == 0 && at(z, b));
+        java.util.List<Zone> gone = ServerSurf.zones(level.dimension()).stream().filter(z -> z.kind() == zk && z.group() == 0 && at(z, b)).toList();
+        java.util.List<Zone> resets = new java.util.ArrayList<>();
+        for (Zone z : gone) if (z.kind() == Zone.Kind.START) resets.addAll(aimedAt(level, z));
+        ServerSurf.removeZones(level, z -> gone.contains(z) || resets.contains(z));
     }
 
     /** The start of this track, if there is one. */

@@ -9,6 +9,15 @@ Notable changes per release. The format follows [Keep a Changelog](https://keepa
 - Switching to Creative/Build in the middle of a run pauses it where you are: fly and build, then B (or the run's mode key) carries on from exactly that spot, speed and time. A run you built during still finishes but isn't ranked, and run history files it as practice.
 - The mod icon shows in the Mods screen on NeoForge and Fabric.
 
+### Changed
+- A course you build has its own leaderboard, tied to its layout: rebuilding or extending it starts a new board, and times on a course built next to a loaded map no longer count for the map.
+
+### Fixed
+- Placing a Start or Finish zone no longer moves the one already there (for example the main route's, when you meant to start a bonus).
+- A run can't start in one course's start zone and finish in another's.
+- Auto ghosts arm only at the main course's start, not at a bonus start.
+- A personal best is ranked only once it's saved, so a failed save can't announce a place and then lose it.
+
 ## [0.1.0] - alpha
 
 First public alpha.

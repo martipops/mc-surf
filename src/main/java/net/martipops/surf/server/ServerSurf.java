@@ -37,6 +37,7 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.storage.LevelResource;
 import net.minecraft.world.phys.Vec3;
 import net.martipops.surf.Platform;
@@ -81,6 +82,15 @@ public final class ServerSurf {
     /** Accepted tick rates for a finish, steps per second (a client's /surfc tickrate). */
     private static final double MIN_TICK_RATE = 10, MAX_TICK_RATE = 1000;
     private static final Set<ResourceKey<Level>> dirty = new HashSet<>();
+    /**
+     * Each dimension's course edits (any brush or zone added, removed or changed): how many this session, and when the
+     * last was (clock()). A built course's revision is worked out again after one (Runs.course); a run that was going
+     * when one came isn't counted (record). Read by the singleplayer self-test off the server thread, so concurrent.
+     */
+    private static final Map<ResourceKey<Level>, Long> edits = new java.util.concurrent.ConcurrentHashMap<>();
+    private static final Map<ResourceKey<Level>, Double> editedAt = new java.util.concurrent.ConcurrentHashMap<>();
+    /** Dimensions whose course changed since their players were last sent its board (sent once a tick, observeRuns). */
+    private static final Set<ResourceKey<Level>> boardsStale = new HashSet<>();
     private static final Map<UUID, SurfMode> modes = new HashMap<>();
     private static final Map<UUID, Selection> selections = new HashMap<>();
     private static final Map<UUID, Deque<long[]>> undo = new HashMap<>();
@@ -122,6 +132,12 @@ public final class ServerSurf {
         Ghosts.clear();
         Runs.clear();
         dirty.clear();
+        edits.clear();
+        editedAt.clear();
+        boardsStale.clear();
+        courseBlocks.clear();
+        geometryEdits.clear();
+        coverStale.clear();
         modes.clear();
         selections.clear();
         undo.clear();
@@ -257,6 +273,132 @@ public final class ServerSurf {
         return nextId++;
     }
 
+    // --- course edits ---
+
+    /** Something a run in the dimension can meet changed (a brush, a zone, a block near a built course): see edits. */
+    private static void courseEdited(ResourceKey<Level> dim) {
+        edits.merge(dim, 1L, Long::sum);
+        editedAt.put(dim, clock());
+        boardsStale.add(dim);
+    }
+
+    /** A brush or zone changed: a course edit, a new layout, and the course's blocks may be others (courseBlocks). */
+    private static void geometryEdited(ResourceKey<Level> dim) {
+        courseEdited(dim);
+        geometryEdits.merge(dim, 1L, Long::sum);
+        coverStale.add(dim);
+    }
+
+    /** How many brush and zone edits the dimension has had this session: its layout's (Runs.builtKey) cache. */
+    public static long geometryEdits(ResourceKey<Level> dim) {
+        return geometryEdits.getOrDefault(dim, 0L);
+    }
+
+    // --- world blocks near built courses ---
+
+    /** Where a dimension's course blocks are kept (CourseBlocks.encode), beside its .zones: a restart keeps them. */
+    private static final String BLOCKS_FILE = ".courseblocks";
+    /** A box's values: min x, y, z, max x, y, z. */
+    private static final int BOX_VALUES = 6;
+    /** Per dimension: the world's blocks its built course is made of (CourseBlocks; saved). */
+    private static final Map<ResourceKey<Level>, net.martipops.surf.core.CourseBlocks> courseBlocks = new java.util.concurrent.ConcurrentHashMap<>();
+    private static final Map<ResourceKey<Level>, Long> geometryEdits = new java.util.concurrent.ConcurrentHashMap<>();
+    /** Dimensions whose built zones or ramps changed since their course blocks' sections were worked out. */
+    private static final Set<ResourceKey<Level>> coverStale = java.util.concurrent.ConcurrentHashMap.newKeySet();
+
+    private static net.martipops.surf.core.CourseBlocks blocks(ResourceKey<Level> dim) {
+        return courseBlocks.computeIfAbsent(dim, d -> new net.martipops.surf.core.CourseBlocks());
+    }
+
+    /**
+     * The dimension's course blocks' part of its revision (CourseBlocks.value), its sections brought up to date first
+     * (server thread): a layout built again over sections that came back is in a new epoch before its board is chosen.
+     */
+    public static long courseBlocks(ResourceKey<Level> dim) {
+        return cover(dim).value();
+    }
+
+    /**
+     * A block's state changed in the level (Level.setBlock, BlockChangeMixin; server thread). In a section near the
+     * built course (CourseBlocks) and with other collision, it's in the course's blocks, and a course edit. Elsewhere,
+     * a set lookup and nothing more.
+     */
+    public static void blockChanged(ServerLevel level, BlockPos pos, BlockState old, BlockState now) {
+        ResourceKey<Level> dim = level.dimension();
+        net.martipops.surf.core.CourseBlocks b = cover(dim);
+        int x = pos.getX(), y = pos.getY(), z = pos.getZ();
+        boolean covered = b.covers(x, y, z);
+        // A section the course left is still watched: changed now, the course built over it again starts a new epoch.
+        if (!covered && !b.watchesLeft(x, y, z)) return;
+        long change = cell(level, pos, old) ^ cell(level, pos, now);
+        if (change == 0) return;
+        dirty.add(dim);
+        if (!covered) {
+            b.changedWhileLeft(x, y, z);
+            return;
+        }
+        b.changed(change);
+        courseEdited(dim);
+    }
+
+    /** The dimension's course blocks, their sections worked out again first if its zones or ramps changed. */
+    private static net.martipops.surf.core.CourseBlocks cover(ResourceKey<Level> dim) {
+        net.martipops.surf.core.CourseBlocks b = blocks(dim);
+        if (!coverStale.remove(dim)) return b;
+        List<double[]> boxes = new ArrayList<>();
+        boolean any = false;
+        for (Zone z : zones(dim)) {
+            if (z.group() != net.martipops.surf.core.Tracks.BUILT) continue;
+            any = true;
+            boxes.add(new double[] {z.minX(), z.minY(), z.minZ(), z.maxX(), z.maxY(), z.maxZ()});
+        }
+        // No built zone: no built course, so no blocks are one's. Ramps count beside zones: hand-built (0) and
+        // generated (Generators.GROUP, below it); an import's are its own group, above.
+        if (any) {
+            for (Brush br : brushes(dim).all()) {
+                if (br.group <= net.martipops.surf.core.Tracks.BUILT) boxes.add(new double[] {br.minX, br.minY, br.minZ, br.maxX, br.maxY, br.maxZ});
+            }
+        }
+        if (b.cover(net.martipops.surf.core.CourseBlocks.cover(boxes))) {
+            SurfMod.LOG.info("Built course blocks in {}: sections watched before came back, so its revisions start again (epoch {})",
+                dim.identifier(), b.epoch());
+        }
+        dirty.add(dim);
+        return b;
+    }
+
+    private static long cell(ServerLevel level, BlockPos pos, BlockState state) {
+        if (state.isAir()) return 0;
+        List<net.minecraft.world.phys.AABB> boxes = state.getCollisionShape(level, pos).toAabbs();
+        double[] v = new double[boxes.size() * BOX_VALUES];
+        int i = 0;
+        for (net.minecraft.world.phys.AABB b : boxes) {
+            v[i++] = b.minX; v[i++] = b.minY; v[i++] = b.minZ; v[i++] = b.maxX; v[i++] = b.maxY; v[i++] = b.maxZ;
+        }
+        return net.martipops.surf.core.CourseRevision.cell(pos.asLong(), v);
+    }
+
+    /** How many course edits the dimension has had this session (0 before the first). */
+    public static long edits(ResourceKey<Level> dim) {
+        return edits.getOrDefault(dim, 0L);
+    }
+
+    /** When the dimension's course last changed (clock()), or negative infinity (not this session). */
+    public static double editedAt(ResourceKey<Level> dim) {
+        return editedAt.getOrDefault(dim, Double.NEGATIVE_INFINITY);
+    }
+
+    /** The brush group of the map loaded here (/surf load), or null. */
+    public static Integer loadedGroup(ResourceKey<Level> dim) {
+        return loadedGroup.get(dim);
+    }
+
+    /** Whether this is the server thread (or no server runs): the singleplayer self-test reads from the client's. */
+    public static boolean onServerThread() {
+        MinecraftServer s = server;
+        return s == null || s.isSameThread();
+    }
+
     // --- decor ---
 
     public static List<Decor> decor(ResourceKey<Level> dim) {
@@ -308,6 +450,7 @@ public final class ServerSurf {
             added.add(n);
         }
         dirty.add(level.dimension());
+        if (!added.isEmpty()) geometryEdited(level.dimension());
         broadcast(level, added);
         if (by != null && !added.isEmpty()) {
             long[] ids = added.stream().mapToLong(b -> b.id).toArray();
@@ -324,6 +467,7 @@ public final class ServerSurf {
         for (long id : ids) if (set.remove(id) != null) gone.add(id);
         if (!gone.isEmpty()) {
             dirty.add(level.dimension());
+            geometryEdited(level.dimension());
             long[] all = gone.stream().mapToLong(Long::longValue).toArray();
             // In packets within the budget, as additions are: a big pipe's ids alone can pass a packet's limit.
             for (int i = 0; i < all.length; i += REMOVE_IDS_PER_PACKET) {
@@ -366,13 +510,22 @@ public final class ServerSurf {
 
     private static void zonesChanged(ServerLevel level) {
         dirty.add(level.dimension());
+        geometryEdited(level.dimension());
         Platform.toLevel(level, new SurfNet.Zones(Zone.encode(zones(level.dimension()))));
         Times.sendLevel(level);
     }
 
-    /** Replaces the timer zones of this kind and track (and index, for checkpoints) with this one. */
+    /** Replaces the timer zones of this kind and track (and index, for checkpoints) with this one, a map's too (/surf zone). */
     public static void setTimerZone(ServerLevel level, Zone z) {
-        zones(level.dimension()).removeIf(q -> q.kind() == z.kind() && q.track() == z.track()
+        setTimerZone(level, z, false);
+    }
+
+    /**
+     * As setTimerZone; ownGroup: only zones of z's own group are replaced (the builder's items: a map's zones aren't
+     * theirs to change, ZoneBuilder).
+     */
+    public static void setTimerZone(ServerLevel level, Zone z, boolean ownGroup) {
+        zones(level.dimension()).removeIf(q -> q.kind() == z.kind() && q.track() == z.track() && (!ownGroup || q.group() == z.group())
             && (z.kind() != Zone.Kind.CHECKPOINT || q.index() == z.index()));
         zones(level.dimension()).add(z);
         zonesChanged(level);
@@ -467,18 +620,32 @@ public final class ServerSurf {
                 + Physics.MOVEMENT + "). Update it to set times here."));
             return;
         }
+        double now = clock(), from = runFrom(p, now, ticks / tickRate);
         if (!ServerRules.get().checkRuns()) {
-            record(p, ticks, tickRate, style, physicsTag, splits, track, true);
+            record(p, ticks, tickRate, style, physicsTag, splits, track, true, from);
             return;
         }
-        double now = clock();
-        judge(p, new PendingFinish(ticks, tickRate, style, physicsTag, List.copyOf(splits), track, now), now);
+        judge(p, new PendingFinish(ticks, tickRate, style, physicsTag, List.copyOf(splits), track, now, from), now);
     }
+
+    /**
+     * A course edit stops a run counting if it came after the run began: when a run reported now, seconds long, began
+     * (clock()). When the server saw the start left (RunCheck): an edit and that are on one clock, so a zone placed just
+     * before the run doesn't count against it. Else (no check seen) what the run's time says.
+     */
+    private static double runFrom(ServerPlayer p, double now, double seconds) {
+        RunCheck c = runChecks.get(p.getUUID());
+        double left = c == null ? Double.NaN : c.leftStart();
+        return Double.isNaN(left) ? now - seconds : left;
+    }
+
+    public static final String EDITED_DURING_RUN = "the course was changed during your run (built, edited or loaded): run it again";
 
     /** The server's own view of each surfer's run (RunCheck), and finishes waiting on it. */
     private static final Map<UUID, RunCheck> runChecks = new HashMap<>();
+    /** from: how early the run may have begun (runFrom). */
     private record PendingFinish(long ticks, double tickRate, Style style, String physicsTag, List<RunTimer.Split> splits, int track,
-                                 double firstAsked) {}
+                                 double firstAsked, double from) {}
     private static final Map<UUID, PendingFinish> pendingFinishes = new HashMap<>();
     /** Why the last finish was refused, or null (for the singleplayer self-test). */
     public static volatile String lastRefusal;
@@ -493,6 +660,14 @@ public final class ServerSurf {
     /** Each server tick: where every surfer is, for their run check; then the finishes waiting on it. */
     public static void observeRuns(MinecraftServer server) {
         double now = clock();
+        // Zones or ramps changed: which sections are the course's is worked out here, once, not in the block hook.
+        for (ResourceKey<Level> dim : List.copyOf(coverStale)) cover(dim);
+        // A changed course may be another built revision (Runs.course): its players get its board, once a tick.
+        for (ResourceKey<Level> dim : boardsStale) {
+            ServerLevel level = server.getLevel(dim);
+            if (level != null) Times.sendLevel(level);
+        }
+        boardsStale.clear();
         for (ServerPlayer p : server.getPlayerList().getPlayers()) {
             RunCheck c = runChecks.computeIfAbsent(p.getUUID(), k -> new RunCheck());
             if (!surfing(p)) {
@@ -535,45 +710,57 @@ public final class ServerSurf {
                 // A run (main course or a bonus, standard or custom physics) goes on the board only once its
                 // recording reproduces under the physics it was set with (Runs, RunVerify).
                 boolean recorded = Runs.finished(p, f.ticks(), f.tickRate(), f.style(), f.track(), f.physicsTag(),
-                        () -> record(p, f.ticks(), f.tickRate(), f.style(), f.physicsTag(), f.splits(), f.track(), false));
-                if (!recorded) record(p, f.ticks(), f.tickRate(), f.style(), f.physicsTag(), f.splits(), f.track(), true);
+                        () -> record(p, f.ticks(), f.tickRate(), f.style(), f.physicsTag(), f.splits(), f.track(), false, f.from()));
+                if (!recorded) record(p, f.ticks(), f.tickRate(), f.style(), f.physicsTag(), f.splits(), f.track(), true, f.from());
             }
         }
     }
 
     /**
      * A finish that passed (or wasn't checked): boards, ghosts, the announcement. keepRecording: ask Runs to keep its
-     * recording (false when Runs already has it, having verified it before calling this).
+     * recording (false when Runs already has it, having verified it before calling this). from: how early the run may
+     * have begun (runFrom). False if the finish isn't counted after all, or its board refused it (then no recording is
+     * kept either: no ghost without a ranked time).
      */
-    private static void record(ServerPlayer p, long ticks, double tickRate, Style style, String physicsTag, List<RunTimer.Split> splits,
-                               int track, boolean keepRecording) {
+    private static boolean record(ServerPlayer p, long ticks, double tickRate, Style style, String physicsTag, List<RunTimer.Split> splits,
+                                  int track, boolean keepRecording, double from) {
         ResourceKey<Level> dim = p.level().dimension();
         double seconds = ticks / tickRate;
         // A load test bot's finish (Bots): counted there, never on a board, kept or announced.
         if (Bots.is(p)) {
             Bots.verified(p, seconds);
-            return;
+            return true;
+        }
+        // A run is of the course as it was when it began: an edit since (a ramp, a zone, a map) and it isn't counted,
+        // up to the moment it would go on the board (a verified one waited for its recording).
+        if (editedAt(dim) >= from) {
+            lastRefusal = EDITED_DURING_RUN;
+            SurfMod.LOG.info("Finish not counted: {} {} on track {}: {}", p.getName().getString(), RunTimer.format(seconds), track, EDITED_DURING_RUN);
+            p.sendSystemMessage(net.minecraft.network.chat.Component.literal("Your time " + RunTimer.format(seconds) + " wasn't counted: "
+                + EDITED_DURING_RUN + ".").withStyle(net.minecraft.ChatFormatting.RED));
+            return false;
         }
         // Times set with other physics than the server's standard go on a board of their own, and keep no ghost.
         // Bonus runs keep no ghost yet either: ghosts race from the main start.
         String board = ServerRules.get().board(physicsTag, mode(p) == SurfMode.BHOP);
-        if (keepRecording && board.isEmpty() && track == Zone.MAIN) Runs.finished(p, ticks, tickRate, style, Zone.MAIN, null, null);
         String name = p.getName().getString();
-        Runs.Course course = Runs.course(dim);
+        // The track's own course: a bonus built beside a loaded map is the built course's, not the map's.
+        Runs.Course course = Runs.course(dim, track);
         String note = "";
         Leaderboard.Result r = null;
         net.martipops.surf.core.BoardStore.Submitted sub = course == null ? null
             : Times.submit(server, Times.boardKey(Times.trackKey(course.key(), track), board), style,
                 new Leaderboard.Entry(p.getUUID(), name, ticks, tickRate, System.currentTimeMillis(), List.copyOf(splits)));
-        if (sub != null && sub.refused() != null) {
+        // No ghost without a ranked time: a refused finish (a board that can't be saved) keeps no recording, here nor in
+        // Runs.complete, which keeps a verified run's only if this returns true.
+        boolean ranked = sub == null || sub.refused() == null;
+        if (ranked && keepRecording && board.isEmpty() && track == Zone.MAIN) Runs.finished(p, ticks, tickRate, style, Zone.MAIN, null, null);
+        if (!ranked) {
             // The board can't be saved (core/BoardStore): nothing ranks, and the player hears why.
             note = " (not saved)";
             p.sendSystemMessage(net.minecraft.network.chat.Component.literal("Your time can't be saved: " + sub.refused()));
         } else if (sub != null) {
             r = sub.result();
-            if (sub.notSaved() != null) {
-                p.sendSystemMessage(net.minecraft.network.chat.Component.literal("Your time couldn't be saved: " + sub.notSaved()));
-            }
             String rank = " #" + r.rank() + "/" + r.of();
             if (r.record()) {
                 String what = track == Zone.MAIN ? "map record!" : "bonus record!";
@@ -599,6 +786,7 @@ public final class ServerSurf {
             course == null ? "" : course.key(), r == null ? 0 : r.rank(), r != null && r.personalBest(), r != null && r.record(), track));
         SurfMod.LOG.info("{} finished in {} ({} steps at {} Hz, {}, {})", name, RunTimer.format(seconds), ticks, tickRate, style.id,
             physicsTag);
+        return ranked;
     }
 
     /** "rank name time" lines for the course here, fastest first (at most n). */
@@ -607,7 +795,7 @@ public final class ServerSurf {
         Runs.Course course = Runs.course(dim);
         if (course == null) return out;
         int i = 0;
-        for (Leaderboard.Entry e : Times.board(server, course.key()).top(style, n)) {
+        for (Leaderboard.Entry e : Times.view(server, course.key()).top(style, n)) {
             out.add(String.format(Locale.ROOT, "#%d %s %s", ++i, e.name(), RunTimer.format(e.seconds())));
         }
         return out;
@@ -664,12 +852,23 @@ public final class ServerSurf {
         Generators.clear(level, true); // its brushes go with the rest below
         Signs.remove(level, g -> true);
         removeDecor(level, g -> true);
+        // The loaded map's brushes and zones go too: it's no longer loaded, or a course built next would be taken
+        // for it (its board, runs and ghosts).
+        loadedGroup.remove(level.dimension());
+        forgetLoaded(level.dimension());
+        Ghosts.stop(level);
         if (!zones(level.dimension()).isEmpty()) {
             zones(level.dimension()).clear();
             zonesChanged(level);
         }
         long[] ids = brushes(level.dimension()).all().stream().mapToLong(b -> b.id).toArray();
-        return remove(level, ids);
+        int n = remove(level, ids);
+        // A course built next starts from the blocks as they are: every built revision's board and runs went above
+        // (Runs.courseCleared), so none can come back, and the ledger, epoch and sections left start again.
+        courseBlocks.remove(level.dimension());
+        dirty.add(level.dimension());
+        Times.sendLevel(level);
+        return n;
     }
 
     // --- spawn ---
@@ -751,6 +950,10 @@ public final class ServerSurf {
             if (Files.isRegularFile(zf)) zones(dim).addAll(Zone.decode(Files.readAllBytes(zf)));
             Path df = file(dim, ".decor");
             if (Files.isRegularFile(df)) decor(dim).addAll(Decor.decode(Files.readAllBytes(df)));
+            Path bf = file(dim, BLOCKS_FILE);
+            if (Files.isRegularFile(bf)) courseBlocks.put(dim, net.martipops.surf.core.CourseBlocks.decode(Files.readString(bf, StandardCharsets.UTF_8)));
+            // Which sections are the course's is worked out from the zones and ramps just read, on first use.
+            coverStale.add(dim);
             Path lf = file(dim, ".loaded");
             if (Files.isRegularFile(lf)) {
                 String[] parts = Files.readString(lf, StandardCharsets.UTF_8).trim().split("\\s+");
@@ -841,6 +1044,7 @@ public final class ServerSurf {
                 write(file(dim, ".brushes"), BrushSet.encode(brushes(dim).all().stream().filter(b -> b.group != Generators.GROUP).toList()));
                 write(file(dim, ".zones"), Zone.encode(zones(dim)));
                 write(file(dim, ".decor"), Decor.encode(decor(dim)));
+                write(file(dim, BLOCKS_FILE), cover(dim).encode().getBytes(StandardCharsets.UTF_8));
                 String lm = loadedMap.get(dim);
                 double[] pl = loadedPlace.get(dim);
                 // Without a placement the line stops at the name; the version and hash need the placement before them.

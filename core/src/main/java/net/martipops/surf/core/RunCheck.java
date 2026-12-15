@@ -197,6 +197,11 @@ public final class RunCheck {
         return Verdict.OK;
     }
 
+    /** When the start was last left (the clock observe was given), or NaN (not since the last reset). */
+    public double leftStart() {
+        return leftStart;
+    }
+
     /** Whether the run's real time is known (no hitch since the start was left). */
     public boolean clockKnown() {
         return clockKnown;

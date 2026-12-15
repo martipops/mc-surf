@@ -47,7 +47,14 @@ on the block face you aim at or in the air at the build distance (`docs/builder-
 | Finish Zone (red) | ... red dye | the run ends |
 | Reset Zone (purple) | ... purple dye | falling in sends you to a start (place the start first) |
 
-One start and one finish per track: placing another moves it. Build view (any builder item) shows each zone's
+One start and one finish per track, and a zone you place never replaces one: a second Start (or Finish) goes on
+the next track with none, Bonus 1 beside a main route, so the route keeps working, and its screen moves it to
+another track. Beside a loaded map, zones go on tracks the map doesn't use; the map's zones are never changed, and
+a track built there is a built course of its own (its own board), not the map's. Zones you built on a track that a
+map loaded later uses time nothing until the map is unloaded (docs/replays.md: whose a track is). Blocks within 16
+of each of your zones and ramps (rounded out to whole chunk sections) are part of the course: placing or breaking one
+there is a course edit. Removing a start removes the
+resets that sent you to it too (Z brings them all back). Build view (any builder item) shows each zone's
 marker at its bottom centre and a line for its facing; reset boxes show too. Right-click or N on a marker opens
 the zone screen; left-click removes the zone (survival gets the item back). Runs on your course keep times and
 PB ghosts like a map. Zones of loaded maps aren't shown or changed.

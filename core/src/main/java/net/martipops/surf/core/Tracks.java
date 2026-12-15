@@ -1,7 +1,9 @@
 package net.martipops.surf.core;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.TreeSet;
 
 /**
@@ -26,8 +28,9 @@ public final class Tracks {
         int start = NONE;
         boolean end = false;
         List<Integer> cps = new ArrayList<>();
+        Map<Integer, Integer> owners = owners(zones);
         for (Zone z : zones) {
-            if (!z.timer() || !z.touches(x0, y0, z0, x1, y1, z1)) continue;
+            if (!timing(owners, z) || !z.touches(x0, y0, z0, x1, y1, z1)) continue;
             switch (z.kind()) {
                 case START -> {
                     if (start == NONE || z.track() == track) start = z.track();
@@ -42,11 +45,54 @@ public final class Tracks {
         return new Touch(start, end, cps);
     }
 
-    /** The tracks that have a start zone here, main first. */
+    /** The tracks that have a start zone here (of the group timing them, see owner), main first. */
     public static List<Integer> tracks(List<Zone> zones) {
         TreeSet<Integer> t = new TreeSet<>();
-        for (Zone z : zones) if (z.kind() == Zone.Kind.START) t.add(z.track());
+        Map<Integer, Integer> owners = owners(zones);
+        for (Zone z : zones) if (z.kind() == Zone.Kind.START && timing(owners, z)) t.add(z.track());
         return new ArrayList<>(t);
+    }
+
+    /** The group of zones built in the world (zone items, /surf zone); an imported map's are its own, above 0. */
+    public static final int BUILT = 0;
+
+    /**
+     * The group whose timer zones time a track: an imported map's (group above 0) if one has timer zones on it, the
+     * one with a start there first (else the lowest); else the builder's (BUILT). A track is one course: a built
+     * start or finish on a map's track, or a map's lone zone on a built track, never mixes the two. The client's timer,
+     * the server's run check and the verifier all go by this (through touch), and the server's choice of board too.
+     */
+    public static int owner(List<Zone> zones, int track) {
+        return owners(zones).getOrDefault(track, BUILT);
+    }
+
+    /** The timer zones timing this track: its owner's (see owner) on it. */
+    public static List<Zone> timed(List<Zone> zones, int track) {
+        Map<Integer, Integer> owners = owners(zones);
+        List<Zone> out = new ArrayList<>();
+        for (Zone z : zones) if (z.track() == track && timing(owners, z)) out.add(z);
+        return out;
+    }
+
+    /** Whether z times its track: a timer zone of the group that owns it (see owner). */
+    public static boolean timing(List<Zone> zones, Zone z) {
+        return timing(owners(zones), z);
+    }
+
+    private static boolean timing(Map<Integer, Integer> owners, Zone z) {
+        return z.timer() && z.group() == owners.getOrDefault(z.track(), BUILT);
+    }
+
+    /** Each track's owner (see owner); a track with only built timer zones is left out (BUILT). */
+    private static Map<Integer, Integer> owners(List<Zone> zones) {
+        Map<Integer, Integer> start = new HashMap<>(), any = new HashMap<>();
+        for (Zone z : zones) {
+            if (!z.timer() || z.group() <= BUILT) continue;
+            any.merge(z.track(), z.group(), Math::min);
+            if (z.kind() == Zone.Kind.START) start.merge(z.track(), z.group(), Math::min);
+        }
+        any.putAll(start);
+        return any;
     }
 
     /**

@@ -40,9 +40,37 @@ ghost from the start zone automatically.
 
 - **A loaded map:** the course is the map file's name without `.bsp`. Positions are the map's Source units, so a
   replay survives `/surf load <map> here` and plays at any placement or scale.
-- **A course built in the world** (no loaded map, but a start and an end zone) is `built-<dimension>`, e.g.
-  `built-minecraft_overworld`. Positions are Source units at 40 per block from the world origin. `/surf clear`
-  deletes these runs along with the course, so a new course is never raced by an old one.
+- **A course built in the world** (a start and an end zone of its own on a track no map's zones are on, beside a
+  loaded map or not) is `built-<dimension>~r<revision>`, e.g. `built-minecraft_overworld~r3f09c1a2b4d7`. The
+  revision (`core/CourseRevision`) fingerprints everything a run in the dimension can meet: every brush and zone,
+  a loaded map's too (a built bonus may ride the map's ramps), and the world's own blocks near the built zones and
+  ramps (`core/CourseBlocks`: the chunk sections within 16 blocks of each one, so two builds far apart never make
+  the gap between them the course's; each collision change there is kept, saved in `<dimension>.courseblocks`
+  beside the zones). So a course rebuilt or extended, a block placed on its route, or another map loaded beside it
+  is a new course: a board, runs and ghosts of its own, never a personal best set on the old layout. Build the old
+  layout again (or undo back to it, or break the block again) and its board is back, unless a block changed where
+  the course wasn't meanwhile: a section that stopped being near any built zone or ramp (its zone removed) is still
+  watched, and if a block there changed, the course built over it again starts its revisions again (a new epoch, in
+  the log), and old boards stay with the old epoch. Changes while the server is off aren't seen. Blocks farther out aren't the course's. Positions are Source units at 40 per block from
+  the world origin.
+  `/surf clear` deletes every revision's runs and times (those names exactly, `core/CourseNames`), and forgets the
+  loaded map.
+- **Whose a track is:** one course per track. If a map's zones time a track (any of its starts, checkpoints or
+  ends there), the track is the map's, and built zones on it time nothing, on the client, in the server's check and
+  in the verifier alike (`core/Tracks.owner`): a Main built before a map with its own Main was loaded waits until
+  the map is unloaded. Zone items never put a zone on a map's track, and editing a built zone never changes the
+  map's (a checkpoint's new number swaps with a built checkpoint only).
+- **Map names:** a map file whose name holds `@` or `~`, or starts `built-`, isn't loaded (the log says why):
+  those mark a course's physics tag, bonus or revision in board names, or a built course, and the map would share
+  their times and runs.
+- **Times from before revisions:** boards and runs kept as plain `built-<dimension>` (and its `~bonusN` and `@tag`
+  boards) match no course, and are never cleared; the log names them at start. To give one to a course, rename it
+  (in `mcsurf/times/` and `mcsurf/replays/runs/`) to the course's name, `built-<dimension>~r<revision>` (once a
+  time is set there, `/surf admin courses` lists it), with the server stopped.
+- **A run during an edit:** a run is of the course as it was when it began. If any brush or zone in the dimension,
+  or a block near the built course, changes after the server saw it leave the start, until its time would go on the
+  board (after its recording is verified), the finish isn't counted and the player is told why
+  (`ServerSurf.record`). A zone placed just before leaving the start doesn't count against the run.
 
 Replays are players' own data: never commit them (`replays/` is gitignored).
 

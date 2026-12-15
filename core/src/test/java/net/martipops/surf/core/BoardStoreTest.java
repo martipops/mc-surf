@@ -49,7 +49,6 @@ class BoardStoreTest {
         BoardStore.Submitted t = store.submit("surf@t100-a150-g800-v3500-auto-m3", tagged, Style.NORMAL, finish("a", 1000));
         assertNull(t.refused(), "a tagged board isn't closed by the main boards' archive");
         assertTrue(t.result().personalBest());
-        assertNull(t.notSaved());
         assertTrue(Files.isRegularFile(tagged));
     }
 
@@ -62,9 +61,36 @@ class BoardStoreTest {
         BoardStore.Submitted s = store.submit("surf", main, Style.NORMAL, finish("a", 1000));
         assertNull(s.refused());
         assertEquals(1, s.result().rank());
-        assertNull(s.notSaved());
         assertTrue(Files.isRegularFile(main));
         assertEquals(1, BoardFile.read(main).board().size(Style.NORMAL));
+    }
+
+    /**
+     * Scenario second pass (2026-12-15): a personal best whose write fails (here the board's folder is a file) was
+     * put on the board in memory first, ranked and announced, and gone after a restart. Now the write comes first:
+     * it fails, so the finish is refused, nothing ranks, the board in memory is as it was, and after a restart the
+     * file still holds just the old time.
+     */
+    @Test
+    void aPersonalBestNotWrittenIsRefusedAndTheBoardKeepsItsOldTimes() throws IOException {
+        Path f = dir.resolve("surf@m2.times");
+        BoardStore store = new BoardStore(null);
+        store.mainOpen(true);
+        assertNull(store.submit("surf@m2", f, Style.NORMAL, finish("a", 2000)).refused());
+        // A folder where the write's partial file goes: the next write fails, the board's file left as it is.
+        Files.createDirectories(f.resolveSibling(f.getFileName() + ".partial"));
+        BoardStore.Submitted s = store.submit("surf@m2", f, Style.NORMAL, finish("a", 1000));
+        assertNull(s.result(), "not ranked");
+        assertNotNull(s.refused());
+        assertEquals(2000, store.board("surf@m2", f).best(Style.NORMAL, finish("a", 0).player()).ticks(),
+            "the board in memory keeps the old best");
+        BoardStore.Submitted slower = store.submit("surf@m2", f, Style.NORMAL, finish("a", 3000));
+        assertFalse(slower.result().personalBest(), "a slower time ranks against the old best, not the refused one");
+        // A restart over the same files: the board is what was written, the old time.
+        BoardStore fresh = new BoardStore(null);
+        fresh.mainOpen(true);
+        assertEquals(2000, fresh.board("surf@m2", f).best(Style.NORMAL, finish("a", 0).player()).ticks());
+        assertEquals(1, fresh.board("surf@m2", f).size(Style.NORMAL));
     }
 
     /** A board whose file couldn't be read (BoardFile's lock) refuses finishes the same way. */
@@ -81,5 +107,27 @@ class BoardStoreTest {
         assertTrue(Files.isDirectory(f), "nothing was written over it");
         store.forget("surf@m2");
         assertFalse(store.keys().contains("surf@m2"));
+    }
+
+    /**
+     * Scenario review recheck 2 (2026-12-14): a built course passes through a revision per edit, and each was sent its
+     * board, which kept an empty board in memory for every one. Shown, a board with no file isn't kept; one with times
+     * (on disk or taken this session) is, and shows them.
+     */
+    @Test
+    void boardsOnlyShownArentKept() throws IOException {
+        BoardStore store = new BoardStore(null);
+        store.mainOpen(true);
+        for (int i = 0; i < 100; i++) {
+            assertEquals(0, store.view("built-x~r" + i, dir.resolve("built-x~r" + i + ".times")).size(Style.NORMAL));
+        }
+        assertTrue(store.keys().isEmpty(), "no empty board kept for a revision only looked at");
+        Path f = dir.resolve("built-x~r1.times");
+        store.submit("built-x~r1", f, Style.NORMAL, finish("a", 1000));
+        assertEquals(1, store.view("built-x~r1", f).size(Style.NORMAL));
+        assertEquals(java.util.Set.of("built-x~r1"), store.keys());
+        BoardStore fresh = new BoardStore(null);
+        fresh.mainOpen(true);
+        assertEquals(1, fresh.view("built-x~r1", f).size(Style.NORMAL), "read from its file after a restart");
     }
 }

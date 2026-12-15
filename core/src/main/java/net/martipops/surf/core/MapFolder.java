@@ -28,16 +28,36 @@ public final class MapFolder {
      * folder. Names with BoardArchive.TAG_MARK (@) are left out (see {@link #refused}).
      */
     public static List<String> list(Path dir) {
-        return maps(dir).filter(n -> !n.contains(BoardArchive.TAG_MARK)).toList();
+        return maps(dir).filter(n -> !refusedName(n)).toList();
     }
 
     /**
-     * Map files in the folder that aren't loaded because their name holds BoardArchive.TAG_MARK (@): a course's name
-     * is the start of its board files' names, and @ separates it from a physics tag or an older movement's archive
-     * there, so "surf_x@m1" would be surf_x's archive. Renamed, they load (their times from before stay apart).
+     * Map files in the folder that aren't loaded because of their name (see refusedName). Renamed, they load (their
+     * times from before stay apart).
      */
     public static List<String> refused(Path dir) {
-        return maps(dir).filter(n -> n.contains(BoardArchive.TAG_MARK)).toList();
+        return maps(dir).filter(MapFolder::refusedName).toList();
+    }
+
+    private static final String BUILT_PREFIX = CourseNames.BUILT_PREFIX, COURSE_MARK = CourseNames.COURSE_MARK;
+
+    /**
+     * Whether a map file's name can't be a course's: a course's name starts its board and recordings' names, so it
+     * mustn't hold what ends it there. BoardArchive.TAG_MARK (@) comes before a physics tag or an older movement's
+     * archive ("surf_x@m1" would be surf_x's archive); COURSE_MARK (~) before a bonus or a built revision
+     * ("surf_x~bonus1" would be surf_x's bonus); and built courses' names start with BUILT_PREFIX, so a map named
+     * like one would share its times and runs (and /surf clear would take them).
+     */
+    public static boolean refusedName(String fileName) {
+        return fileName.contains(BoardArchive.TAG_MARK) || fileName.contains(COURSE_MARK)
+            || fileName.regionMatches(true, 0, BUILT_PREFIX, 0, BUILT_PREFIX.length());
+    }
+
+    /** Why refusedName refuses a map file's name, for the log. */
+    public static String refusal(String fileName) {
+        if (fileName.contains(BoardArchive.TAG_MARK)) return "@ separates a course from its physics tag in board names";
+        if (fileName.contains(COURSE_MARK)) return "~ separates a course from its bonus or revision in board names";
+        return "names starting " + BUILT_PREFIX + " are courses built in a world";
     }
 
     private static Stream<String> maps(Path dir) {

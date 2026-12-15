@@ -39,13 +39,10 @@ a real CS:S server. Load a CS:S map you have, build your own ramps with blocks, 
 > worlds and times may not carry over between alpha builds. Players should run the same mc-surf version as the
 > server (a client with a different network protocol is turned away).
 
-<!-- Screenshots and a short clip. Put the files in docs/assets/ and uncomment:
 <p align="center">
-  <img src="docs/assets/screenshot-surf.png" width="49%" alt="Surfing a ramp">
-  <img src="docs/assets/screenshot-builder.png" width="49%" alt="The ramp builder">
+  <img src="https://github.com/user-attachments/assets/d892c6b1-1753-4ab4-87bf-194f7ba576e6" width="80%" alt="Surfing a course built with the ramp builder">
+  <br><sub>Surfing a course built with the ramp builder. <a href="#gallery">The full run and more pictures</a></sub>
 </p>
-<p align="center"><img src="docs/assets/clip.gif" width="80%" alt="A run"></p>
--->
 
 ## Features
 
@@ -67,6 +64,33 @@ a real CS:S server. Load a CS:S map you have, build your own ramps with blocks, 
 - **Multiplayer.** Dedicated servers with roles, rules and admin commands ([docs/server.md](docs/server.md)).
 - **Map makers.** mc-surf's own JSON map format, datapack maps and a small API
   ([docs/maps.md](docs/maps.md), [docs/datapacks.md](docs/datapacks.md), [docs/api.md](docs/api.md)).
+
+## Gallery
+
+The full run from the clip above:
+
+https://github.com/user-attachments/assets/011f970a-d1b8-4f80-b863-1d81e6fb036b
+
+<table>
+  <tr>
+    <td width="50%"><img src="https://github.com/user-attachments/assets/48871f48-feaf-4036-b51a-4755c2303b9d" width="100%" alt="Surfing a ramp"><br><sub>Surfing a ramp</sub></td>
+    <td width="50%"><img src="https://github.com/user-attachments/assets/01a3e015-d2c6-4c2a-b6c6-349566b56628" width="100%" alt="A curving ramp ahead"><br><sub>A curving ramp ahead</sub></td>
+  </tr>
+  <tr>
+    <td colspan="2"><img src="https://github.com/user-attachments/assets/71cbaf53-fa4a-40e7-b674-37dcb79a7eb8" width="100%" alt="surf_utopia by Panzer, imported from CS:S, with a replay ghost"><br><sub>surf_utopia by Panzer</sub></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="https://github.com/user-attachments/assets/84083ca9-96bb-4e3d-b030-20f2e4e84491" width="100%" alt="A course built in a vanilla world"><br><sub>A course built in a vanilla world</sub></td>
+    <td width="50%"><img src="https://github.com/user-attachments/assets/88589623-6dfa-4d26-abdb-5834488e160a" width="100%" alt="The ramp builder: nodes with the Ramp Tool"><br><sub>The ramp builder: nodes with the Ramp Tool</sub></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="https://github.com/user-attachments/assets/13590dc9-dc7a-4aab-9231-3dab18b7f0d9" width="100%" alt="A node's settings"><br><sub>A node's settings (N)</sub></td>
+    <td width="50%"><img src="https://github.com/user-attachments/assets/322cc34f-80d3-45cb-8b41-916918910d09" width="100%" alt="A tube and a half-pipe"><br><sub>A tube and a half-pipe</sub></td>
+  </tr>
+  <tr>
+    <td colspan="2"><img src="https://github.com/user-attachments/assets/8d1848db-8e9f-4185-a8d8-d587eb13b50a" width="100%" alt="The built-in tutorial, racing your PB ghost"><br><sub>The built-in tutorial, racing your PB ghost</sub></td>
+  </tr>
+</table>
 
 ## Supported versions
 

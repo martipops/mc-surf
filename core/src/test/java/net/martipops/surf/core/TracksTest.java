@@ -55,4 +55,55 @@ class TracksTest {
         assertEquals("Bonus 2", Zone.trackName(2));
         assertEquals("", Zone.trackName(Zone.MAIN));
     }
+
+    private static final int MAP = 3, OTHER_MAP = 5;
+
+    private static Zone of(int group, Zone z) {
+        return new Zone(group, z.minX(), z.minY(), z.minZ(), z.maxX(), z.maxY(), z.maxZ(), z.destX(), z.destY(), z.destZ(), z.yaw(),
+            z.kind(), z.index(), z.shapes(), z.filter(), z.track());
+    }
+
+    @Test
+    void aBuiltRouteOnAMapsTrackDoesntTime() {
+        // Main built first (start at 0, end at 20), then a map loaded with its own main start (200) and end (220).
+        List<Zone> zones = List.of(at(0, Zone.Kind.START, 0, Zone.MAIN), at(20, Zone.Kind.END, 0, Zone.MAIN),
+            of(MAP, at(200, Zone.Kind.START, 0, Zone.MAIN)), of(MAP, at(220, Zone.Kind.END, 0, Zone.MAIN)));
+        assertEquals(MAP, Tracks.owner(zones, Zone.MAIN));
+        assertEquals(Tracks.NONE, touch(zones, Zone.MAIN, 0).start(), "the built start doesn't start a run on the map's main");
+        assertFalse(touch(zones, Zone.MAIN, 20).end(), "the built finish doesn't finish the map's main");
+        assertEquals(Zone.MAIN, touch(zones, Zone.MAIN, 200).start());
+        assertTrue(touch(zones, Zone.MAIN, 220).end());
+        assertEquals(List.of(Zone.MAIN), Tracks.tracks(zones));
+        // What the main course's ghosts arm on (Ghosts.touching): the map's main zones alone.
+        assertEquals(zones.subList(2, 4), Tracks.timed(zones, Zone.MAIN));
+        assertEquals(List.of(), Tracks.timed(zones, BONUS));
+    }
+
+    @Test
+    void aMapsLoneZoneTakesItsTrackWhole() {
+        // A built bonus start and end, and a map with only an end on that track: the track is the map's (no start of
+        // its own, so nothing times it), never a built start that finishes in the map's end.
+        List<Zone> zones = List.of(at(100, Zone.Kind.START, 0, BONUS), at(120, Zone.Kind.END, 0, BONUS),
+            of(MAP, at(300, Zone.Kind.END, 0, BONUS)), of(MAP, at(310, Zone.Kind.CHECKPOINT, 1, BONUS)));
+        assertEquals(MAP, Tracks.owner(zones, BONUS));
+        assertEquals(Tracks.NONE, touch(zones, BONUS, 100).start());
+        assertFalse(touch(zones, BONUS, 120).end());
+        assertTrue(touch(zones, BONUS, 300).end());
+        assertEquals(List.of(), Tracks.tracks(zones));
+        assertFalse(Tracks.timing(zones, zones.get(0)));
+        assertTrue(Tracks.timing(zones, zones.get(3)));
+    }
+
+    @Test
+    void theImportWithAStartOwnsASharedTrack() {
+        List<Zone> zones = List.of(of(OTHER_MAP, at(0, Zone.Kind.END, 0, Zone.MAIN)), of(OTHER_MAP + 1, at(10, Zone.Kind.START, 0, Zone.MAIN)),
+            of(OTHER_MAP + 1, at(20, Zone.Kind.END, 0, Zone.MAIN)));
+        assertEquals(OTHER_MAP + 1, Tracks.owner(zones, Zone.MAIN));
+        assertFalse(touch(zones, Zone.MAIN, 0).end());
+        assertTrue(touch(zones, Zone.MAIN, 20).end());
+        // Built zones keep their own tracks: main is the map's, a built bonus is the builder's.
+        List<Zone> beside = List.of(of(MAP, at(0, Zone.Kind.START, 0, Zone.MAIN)), at(100, Zone.Kind.START, 0, BONUS));
+        assertEquals(Tracks.BUILT, Tracks.owner(beside, BONUS));
+        assertEquals(List.of(Zone.MAIN, BONUS), Tracks.tracks(beside));
+    }
 }

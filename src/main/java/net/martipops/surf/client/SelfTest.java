@@ -135,7 +135,7 @@ final class SelfTest {
         RB_SURF = RB_BUILD + 25, RB_KICK = RB_SURF + 1, RB_WATCH = 20;
     private static final double RB_SPEED = 1500, RB_KEEP = 0.9;
     /*
-     * The build pause (Creative/Build mid-run), the last leg (it ends wherever the Nether trip brings the player
+     * The build pause (Creative/Build mid-run), the last leg before the scenarios (it ends wherever the Nether trip brings the player
      * back): on the bonus course, a run is held a few ticks out of the start; frozen (state, timer) while the
      * player flies off, then the run's mode key goes on from exactly the frozen state and timer; the run finishes,
      * and its finish never reaches the server.
@@ -163,7 +163,12 @@ final class SelfTest {
     private static net.minecraft.world.phys.Vec3 bpAt, bpHome;
     /** The player object before the dimension change (it must be replaced). */
     private static LocalPlayer bpPlayer;
-    private static final int END = BP_SETTLED + 4;
+    /**
+     * Then the scenario review's legs (ScenarioTest, 2026-12-14), after the build pause (they build over wherever it
+     * leaves the player): the schedule holds at SCENARIOS while they run, each step waiting for what it asked for.
+     */
+    private static final int SCENARIOS = BP_SETTLED + 4;
+    private static final int END = SCENARIOS + 1;
     private static boolean rbFixedOk, rbCssOk, rbGapOk;
     private static long rbFixesFrom;
     private static int rbEventsFrom;
@@ -198,9 +203,13 @@ final class SelfTest {
             // Along +X on the ramp's +Z slope: hold A (into the ramp) while sliding down it, as in the main surf check.
             return new MoveInput(0, ClientPhysics.velocity().z > 0 ? -400 : 0, -90, 0, false, false);
         }
+        if (!BOARDS.isEmpty()) return ScenarioTest.input();
         // Nothing scripted while the import phase runs: its spawn check needs the player standing still (ticks counts
         // through it, so the surf and bunnyhop windows below would otherwise walk the player off the start).
         if (!MAP.isEmpty() && importTicks != -2) return null;
+        // The scenario legs walk while they say so (the schedule holds a tick under SCENARIOS between its ticks).
+        MoveInput scenario = ScenarioTest.input();
+        if (scenario != null) return scenario;
         if (ticks >= SURF_FROM && ticks < SURF_TO) {
             // Facing +X along the ramp; its ridge is on the left. Hold A (into the ramp) while sliding down it,
             // let go while climbing: what a surfer does to stay at one height.
@@ -357,6 +366,14 @@ final class SelfTest {
             persistPhase(mc, p);
             return;
         }
+        if (!BOARDS.isEmpty()) {
+            if (ticks >= PERSIST_READY && !ScenarioTest.boards(mc, p, BOARDS)) {
+                log("RESULT boards-%s %s", BOARDS, ScenarioTest.boardsOk ? "PASS" : "FAIL");
+                SurfClient.setMode(SurfMode.VANILLA);
+                quit(mc);
+            }
+            return;
+        }
         if (!MAP.isEmpty() && importPhase(mc, p)) return;
         if (held(mc)) return;
         apiCheck(mc, p);
@@ -472,18 +489,22 @@ final class SelfTest {
         rampbugCheck(mc, p, RB_FIXED, false);
         rampbugCheck(mc, p, RB_CSS, true);
         gapCheck(mc, p);
+        if (ticks == SCENARIOS && ScenarioTest.tick(mc, p)) {
+            ticks--;
+            return;
+        }
         if (ticks == END) {
             boolean surfOk = surfOnRamp > surfTicks * 0.8 && surfAlong > SURF_ENTRY_SPEED * 0.85;
             boolean bhopOk = groundMaxSpeed > 280;
             String maps = MAP.isEmpty() ? "" : ", maps " + (mapsListed > 0 && mapBrushes > 0 && spawnAgrees && reloadAgrees && placeOk ? "PASS" : "FAIL");
-            log("RESULT surf %s, bhop %s, tool %s, timer %s, spline %s, replay %s, practice %s, styles %s, gen %s, blocks %s, panel %s, zones %s, scaffold %s, cost %s, api %s, keys %s, bonus %s, push %s, check %s, history %s, viewer %s, pause %s, checkpoints %s, defaults %s, rampbug %s, pipes %s, buildpause %s%s",
+            log("RESULT surf %s, bhop %s, tool %s, timer %s, spline %s, replay %s, practice %s, styles %s, gen %s, blocks %s, panel %s, zones %s, scaffold %s, cost %s, api %s, keys %s, bonus %s, push %s, check %s, history %s, viewer %s, pause %s, checkpoints %s, defaults %s, rampbug %s, pipes %s, buildpause %s, scenarios %s%s",
                 surfOk ? "PASS" : "FAIL",
                 bhopOk ? "PASS" : "FAIL", toolOk ? "PASS" : "FAIL", timerOk ? "PASS" : "FAIL", splineOk ? "PASS" : "FAIL", replayOk ? "PASS" : "FAIL",
                 practiceOk ? "PASS" : "FAIL", boardOk && styleOk && rulesOk ? "PASS" : "FAIL", genOk ? "PASS" : "FAIL", blockOk ? "PASS" : "FAIL",
                 panelOk ? "PASS" : "FAIL", zoneOk ? "PASS" : "FAIL", scaffoldOk ? "PASS" : "FAIL", costOk && costPoint != net.martipops.surf.net.SurfNet.NodeInfo.NO_NODE ? "PASS" : "FAIL", apiOk ? "PASS" : "FAIL", keysOk ? "PASS" : "FAIL", bonusOk ? "PASS" : "FAIL", pushOk ? "PASS" : "FAIL", cheatOk ? "PASS" : "FAIL",
                 historyOk ? "PASS" : "FAIL", viewerOk ? "PASS" : "FAIL", pauseOk ? "PASS" : "FAIL", checkpointsOk ? "PASS" : "FAIL",
                 defaultsOk && defaultsBefore != null ? "PASS" : "FAIL", rbFixedOk && rbCssOk && rbGapOk ? "PASS" : "FAIL",
-                pipesOk && defaultsBefore != null ? "PASS" : "FAIL", buildPauseOk ? "PASS" : "FAIL", maps);
+                pipesOk && defaultsBefore != null ? "PASS" : "FAIL", buildPauseOk ? "PASS" : "FAIL", ScenarioTest.ok() ? "PASS" : "FAIL", maps);
             SurfClient.setMode(SurfMode.VANILLA);
             // The load test leg (play.sh loadtest-26.3) runs after the result, on a dev server only.
             if (!LOADTEST || mc.getSingleplayerServer() != null) quit(mc);
@@ -2068,6 +2089,8 @@ final class SelfTest {
      * must surf: on the ramp most of the time and carried along at speed.
      */
     private static final String PERSIST = System.getProperty("mcsurf.selftest.persist", "");
+    /** Boards that can't be saved, across a restart (play.sh selftest-boards): "build" or "check" (ScenarioTest.boards). */
+    private static final String BOARDS = System.getProperty("mcsurf.selftest.boards", "");
     private static final String PERSIST_BUILD = "build", PERSIST_CHECK = "check", PERSIST_FILE = "mcsurf-persist.txt";
     private static final int PERSIST_READY = 5, PERSIST_NODES = PERSIST_READY + 3, PERSIST_MEASURE = 40, PERSIST_PLACE = 42,
         PERSIST_SURF = PERSIST_PLACE + 40, PERSIST_SURF_END = PERSIST_SURF + 30, PERSIST_END = PERSIST_SURF_END + 5;

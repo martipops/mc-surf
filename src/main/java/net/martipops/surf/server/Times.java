@@ -44,6 +44,11 @@ public final class Times {
         return store.board(key(course), file(server, key(course)));
     }
 
+    /** As board, to show: one with no times and no file isn't kept in memory (BoardStore.view). */
+    public static Leaderboard view(MinecraftServer server, String course) {
+        return store.view(key(course), file(server, key(course)));
+    }
+
     /**
      * Submits a finish and saves the board if it changed. Refused (result null, the reason in refused) if the board
      * can't be saved: the player is told, and nothing ranks.
@@ -51,7 +56,6 @@ public final class Times {
     public static BoardStore.Submitted submit(MinecraftServer server, String course, Style style, Leaderboard.Entry e) {
         BoardStore.Submitted s = store.submit(key(course), file(server, key(course)), style, e);
         if (s.refused() != null) SurfMod.LOG.error("{}'s finish on {} not taken: {}", e.name(), course, s.refused());
-        if (s.notSaved() != null) SurfMod.LOG.error("Times for {} not saved: {}", course, s.notSaved());
         return s;
     }
 
@@ -85,7 +89,8 @@ public final class Times {
             return;
         }
         String physics = ServerSurf.board(p);
-        Leaderboard b = board(p.level().getServer(), boardKey(course.key(), physics));
+        // Shown, not kept: a built course is sent each revision it passes through as it's edited, most never finished.
+        Leaderboard b = view(p.level().getServer(), boardKey(course.key(), physics));
         Platform.toPlayer(p, new SurfNet.Board(key(course.key()), style.id, physics, b.rank(style, p.getUUID()), b.size(style),
             b.slice(style, SENT, p.getUUID()).encode()));
     }
@@ -110,20 +115,18 @@ public final class Times {
         for (ServerPlayer p : level.players()) send(p);
     }
 
-    /** A built course was cleared: its times go with it. */
-    public static void clearCourse(MinecraftServer server, String course) {
-        String k = key(course);
-        for (String b : List.copyOf(store.keys())) if (b.equals(k) || b.startsWith(k + TAG_MARK)) store.forget(b);
-        try {
-            Files.deleteIfExists(file(server, k));
-            Path dir = file(server, k).getParent();
-            if (Files.isDirectory(dir)) {
-                try (var s = Files.list(dir)) {
-                    for (Path f : s.filter(x -> x.getFileName().toString().startsWith(k + TAG_MARK)).toList()) Files.deleteIfExists(f);
-                }
+    /** Built courses were cleared: the boards (in memory and on disk) whose names this accepts go with them. */
+    public static void clearCourses(MinecraftServer server, java.util.function.Predicate<String> boards) {
+        for (String b : List.copyOf(store.keys())) if (boards.test(b)) store.forget(b);
+        Path dir = server.getServerDirectory().resolve(SurfMod.ID).resolve(DIR);
+        if (!Files.isDirectory(dir)) return;
+        try (var s = Files.list(dir)) {
+            for (Path f : s.toList()) {
+                String n = f.getFileName().toString();
+                if (n.endsWith(EXTENSION) && boards.test(n.substring(0, n.length() - EXTENSION.length()))) Files.deleteIfExists(f);
             }
         } catch (IOException e) {
-            SurfMod.LOG.warn("Can't remove times for {}: {}", course, e.toString());
+            SurfMod.LOG.warn("Can't remove times in {}: {}", dir, e.toString());
         }
     }
 
@@ -201,7 +204,12 @@ public final class Times {
         }
         store.mainOpen(net.martipops.surf.core.BoardArchive.ready(dir));
         for (String m : net.martipops.surf.core.MapFolder.refused(SurfCommands.mapsDir(server))) {
-            SurfMod.LOG.warn("Map {} not loaded: @ separates a course from its physics tag in board names; rename it to load it", m);
+            SurfMod.LOG.warn("Map {} not loaded: {}; rename it to load it", m, net.martipops.surf.core.MapFolder.refusal(m));
+        }
+        List<String> legacy = boards(server).stream().filter(Runs::legacy).toList();
+        if (!legacy.isEmpty()) {
+            SurfMod.LOG.warn("Kept from before built courses had revisions, matching no course now: {} (mcsurf/{}; docs/replays.md "
+                + "says how to give one to a course)", legacy, DIR);
         }
     }
 
@@ -212,6 +220,37 @@ public final class Times {
 
     private static String key(String course) {
         return net.martipops.surf.core.MapFolder.shortName(course.toLowerCase(Locale.ROOT));
+    }
+
+    /** The self-test's broken boards (play.sh selftest-boards): what's in the way of a board's file, as it puts it. */
+    public static final String BROKEN_UNREADABLE = "unreadable", BROKEN_UNWRITABLE = "unwritable", BROKEN_FIX = "fix";
+    private static final String PARTIAL = ".partial";
+
+    /**
+     * For the self-test: a course's board made unreadable (a folder where its file goes: read on next use, it's locked)
+     * or unwritable (a folder where its write's partial file goes: the file is left as it is), or both undone (fix).
+     * The board's file, or null if how isn't one of these or the way was blocked by something else.
+     */
+    public static Path selfTestBreak(MinecraftServer server, String course, String how) throws IOException {
+        String k = key(course);
+        Path f = file(server, k);
+        Path partial = f.resolveSibling(f.getFileName() + PARTIAL);
+        switch (how) {
+            case BROKEN_UNREADABLE -> {
+                if (Files.isRegularFile(f)) return null;
+                store.forget(k);
+                Files.createDirectories(f);
+            }
+            case BROKEN_UNWRITABLE -> Files.createDirectories(partial);
+            case BROKEN_FIX -> {
+                for (Path d : List.of(f, partial)) if (Files.isDirectory(d)) Files.delete(d);
+                store.forget(k);
+            }
+            default -> {
+                return null;
+            }
+        }
+        return f;
     }
 
     private static Path file(MinecraftServer server, String key) {

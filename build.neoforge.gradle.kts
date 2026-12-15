@@ -61,6 +61,8 @@ neoForge {
             systemProperty("mcsurf.selftest.map", System.getenv("SURF_SELFTEST_MAP") ?: "")
             // scripts/play.sh selftest-persist: "build" before a server restart, "check" after it.
             systemProperty("mcsurf.selftest.persist", System.getenv("SURF_SELFTEST_PERSIST") ?: "")
+            // scripts/play.sh selftest-boards: the same, for boards that can't be saved.
+            systemProperty("mcsurf.selftest.boards", System.getenv("SURF_SELFTEST_BOARDS") ?: "")
         }
         // A recorded ghost race (SelfTest.ghostVideo): SURF_GHOST="<replay> <replay>" (saved runs in
         // run/server/mcsurf/replays), frames into run/ghostvideo/screenshots.

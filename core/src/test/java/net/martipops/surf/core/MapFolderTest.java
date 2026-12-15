@@ -61,6 +61,24 @@ class MapFolderTest {
         assertEquals(dir.resolve("surf_test.bsp"), MapFolder.find(dir, "surf_test").orElseThrow());
     }
 
+    /**
+     * Scenario review recheck (2026-12-14): a map named like a built course (built-minecraft_overworld~r<rev>.json)
+     * shared that course's board and runs folder, and /surf clear deleted them; surf_x~bonus1 would be surf_x's bonus.
+     */
+    @Test
+    void mapsNamedLikeABuiltCourseOrABonusAreRefused() throws IOException {
+        Path dir = MapFolder.under(Path.of("build", "tmp", "mapFolderBuiltTest"), "mcsurf");
+        Files.createDirectories(dir);
+        for (String n : List.of("surf_ok.bsp", "built-minecraft_overworld~r0123456789ab.json", "Built-x.bsp", "surf_x~bonus1.bsp",
+            "surf_built-in.bsp")) {
+            Files.write(dir.resolve(n), new byte[] {1});
+        }
+        assertEquals(List.of("surf_built-in.bsp", "surf_ok.bsp"), MapFolder.list(dir));
+        assertEquals(List.of("built-minecraft_overworld~r0123456789ab.json", "Built-x.bsp", "surf_x~bonus1.bsp"), MapFolder.refused(dir));
+        assertTrue(MapFolder.find(dir, "built-minecraft_overworld~r0123456789ab").isEmpty());
+        assertTrue(MapFolder.refusal("surf_x~bonus1.bsp").startsWith("~"));
+    }
+
     /** What the old check did: a relative folder, the file normalized, then startsWith: never true. */
     @Test
     void theOldCheckFailedForEveryFile() {

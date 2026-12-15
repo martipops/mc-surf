@@ -211,9 +211,16 @@ public final class Ghosts {
         return m;
     }
 
+    /**
+     * Whether the hull at feet touches a zone of this kind timing the main track (Tracks.timing: its owner's): ghosts
+     * race the main course, so a bonus start, or a built start on a map's Main (inert there), neither arms one nor
+     * marks a run's start.
+     */
     static boolean touching(List<Zone> zones, V3 feet, double scale, Zone.Kind kind) {
         V3 lo = feet.add(Movement.HULL_MINS.mul(scale)), hi = feet.add(Movement.HULL_MAXS.mul(scale));
-        for (Zone z : zones) if (z.kind() == kind && z.touches(lo.x, lo.y, lo.z, hi.x, hi.y, hi.z)) return true;
+        for (Zone z : net.martipops.surf.core.Tracks.timed(zones, Zone.MAIN)) {
+            if (z.kind() == kind && z.touches(lo.x, lo.y, lo.z, hi.x, hi.y, hi.z)) return true;
+        }
         return false;
     }
 

@@ -3,7 +3,7 @@
   "minVersion": "0.8",
   "package": "net.martipops.surf.mixin",
   "compatibilityLevel": "JAVA_21",
-  "mixins": ["ServerMoveChecksMixin", "BelowWorldMixin", "ZoneBreakMixin"],
+  "mixins": ["ServerMoveChecksMixin", "BelowWorldMixin", "ZoneBreakMixin", "BlockChangeMixin"],
   "client": ["PlayerTravelMixin", "BuildClickMixin", "BuildScrollMixin", "BuildUseMixin", "ReplayCameraMixin"],
   "injectors": {"defaultRequire": 1}
 }

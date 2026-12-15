@@ -37,8 +37,12 @@ public final class Runs {
     public static final String RUNS_DIR = "runs";
     private static final String PARTIAL = ".partial";
 
-    /** Runs on a course built in the dimension (no loaded map) are kept as built-<dimension>. */
-    private static final String BUILT = "built-";
+    /**
+     * Runs on a course built in the dimension are kept as built-<dimension>~r<revision> (core/CourseRevision: its
+     * layout), so a course rebuilt is a course of its own: its board, runs and ghosts start afresh, and the old
+     * layout's are there again if it's built again. '~' is in no dimension's name.
+     */
+    private static final String BUILT = net.martipops.surf.core.CourseNames.BUILT_PREFIX;
     /** A built course's positions are stored as Source units at this scale from the world origin (the import default). */
     private static final double BUILT_UNITS_PER_BLOCK = 40;
 
@@ -50,22 +54,109 @@ public final class Runs {
 
     private static final float QUARTER_TURN_DEGREES = 90;
 
-    /** The loaded map, else a course built here with a start and an end zone, else null. */
+    /** The main track's course here (course(dim, MAIN)): the one the HUD's board, ghosts and kept runs are of. */
     public static Course course(ResourceKey<Level> dim) {
+        return course(dim, Zone.MAIN);
+    }
+
+    /**
+     * The course a run on this track is of, by the group that times the track (Tracks.owner, as the client's timer and
+     * the run check go by). The loaded map's, if the track is the map's; a built one (built-<dimension>~r<revision>) if
+     * it's the builder's with a start and end of its own, beside a map or not, or an import's that isn't the loaded map;
+     * else the loaded map's (a map with no zones of its own), else, on the main track, a course built here with a start
+     * and an end on any track; else null.
+     */
+    public static Course course(ResourceKey<Level> dim, int track) {
         String map = ServerSurf.loadedMap(dim);
-        if (!map.isEmpty()) {
-            double[] place = ServerSurf.loadedPlace(dim);
-            return place == null ? null
-                : new Course(map, new V3(place[0], place[1], place[2]), place[3], (int) place[ServerSurf.PLACE_TURNS], false);
+        Integer group = ServerSurf.loadedGroup(dim);
+        // Loaded before its group was kept: all its zones and brushes are the map's.
+        if (!map.isEmpty() && group == null) return mapCourse(dim, map);
+        List<Zone> zones = ServerSurf.zones(dim);
+        int owner = net.martipops.surf.core.Tracks.owner(zones, track);
+        if (owner != net.martipops.surf.core.Tracks.BUILT) {
+            return group != null && owner == group ? mapCourse(dim, map) : builtCourse(dim);
         }
-        boolean start = false, end = false;
-        for (Zone z : ServerSurf.zones(dim)) {
-            start |= z.kind() == Zone.Kind.START;
-            end |= z.kind() == Zone.Kind.END;
+        boolean start = false, end = false, anyStart = false, anyEnd = false;
+        for (Zone z : zones) {
+            if (z.group() != net.martipops.surf.core.Tracks.BUILT) continue;
+            boolean isStart = z.kind() == Zone.Kind.START, isEnd = z.kind() == Zone.Kind.END;
+            start |= isStart && z.track() == track;
+            end |= isEnd && z.track() == track;
+            anyStart |= isStart;
+            anyEnd |= isEnd;
         }
-        if (!start || !end) return null;
-        String name = BUILT + dim.identifier().getNamespace() + "_" + dim.identifier().getPath().replace('/', '_');
-        return new Course(name, V3.ZERO, 1 / BUILT_UNITS_PER_BLOCK, 0, true);
+        boolean built = start && end;
+        if (!built && !map.isEmpty()) return mapCourse(dim, map);
+        if (!built && !(track == Zone.MAIN && anyStart && anyEnd)) return null;
+        return builtCourse(dim);
+    }
+
+    private static Course builtCourse(ResourceKey<Level> dim) {
+        return new Course(builtKey(dim), V3.ZERO, 1 / BUILT_UNITS_PER_BLOCK, 0, true);
+    }
+
+    private static Course mapCourse(ResourceKey<Level> dim, String map) {
+        double[] place = ServerSurf.loadedPlace(dim);
+        return place == null ? null
+            : new Course(map, new V3(place[0], place[1], place[2]), place[3], (int) place[ServerSurf.PLACE_TURNS], false);
+    }
+
+    /** The name every built course of the dimension starts with: built-<namespace>_<path>. */
+    static String builtName(ResourceKey<Level> dim) {
+        return BUILT + dim.identifier().getNamespace() + "_" + dim.identifier().getPath().replace('/', '_');
+    }
+
+    /** A built revision worked out: after this many course edits, with this map group loaded (null: none). */
+    private record Revision(long edits, Integer mapGroup, String key) {}
+
+    private static final Map<ResourceKey<Level>, Revision> revisions = new java.util.concurrent.ConcurrentHashMap<>();
+
+    /**
+     * The built course's key here now: its name and the revision of everything a run in the dimension can meet: every
+     * brush and zone, a loaded map's too (a built bonus may ride the map's ramps, and another map loaded changes them),
+     * and the world's blocks near the built course (ServerSurf.courseBlocks). Worked out again after a course edit (on
+     * the server thread; the singleplayer self-test, reading from the client's, gets the last one).
+     */
+    static String builtKey(ResourceKey<Level> dim) {
+        long edits = ServerSurf.edits(dim);
+        Integer group = ServerSurf.loadedGroup(dim);
+        Revision r = revisions.get(dim);
+        boolean current = r != null && r.edits() == edits && java.util.Objects.equals(r.mapGroup(), group);
+        if (r != null && (current || !ServerSurf.onServerThread())) return r.key();
+        // The brushes and zones' part only when one of them changed: a block changed by the course is one more mix.
+        long geometry = ServerSurf.geometryEdits(dim);
+        Layout l = layouts.get(dim);
+        if (l == null || l.geometryEdits() != geometry) {
+            l = new Layout(geometry, net.martipops.surf.core.CourseRevision.layout(ServerSurf.brushes(dim).all(), ServerSurf.zones(dim)));
+            layouts.put(dim, l);
+        }
+        String key = net.martipops.surf.core.CourseNames.built(builtName(dim),
+            net.martipops.surf.core.CourseRevision.name(l.hash(), ServerSurf.courseBlocks(dim)));
+        revisions.put(dim, new Revision(edits, group, key));
+        return key;
+    }
+
+    /** A layout's hash (CourseRevision.layout), after this many brush and zone edits. One per dimension. */
+    private record Layout(long geometryEdits, long hash) {}
+
+    private static final Map<ResourceKey<Level>, Layout> layouts = new java.util.concurrent.ConcurrentHashMap<>();
+
+    /**
+     * Whether a board or runs folder name is one of this dimension's built courses' revisions: built-<dim>~r<revision>,
+     * then a bonus (~bonusN) or physics tag (@tag) or nothing. Exactly that: a map can't be named so (MapFolder.
+     * refusedName), and boards kept from before revisions (plain built-<dim>) are left alone, see legacy.
+     */
+    static boolean isBuilt(ResourceKey<Level> dim, String name) {
+        return net.martipops.surf.core.CourseNames.isBuilt(builtName(dim), name);
+    }
+
+    /**
+     * Whether a board or runs folder name is a built course's from before revisions (built-<dim>, its bonuses and
+     * tags): the layout it was set on can't be told, so it's never any revision's; kept on disk, never cleared, and
+     * named in the log at start (docs/replays.md: recovering it).
+     */
+    static boolean legacy(String name) {
+        return net.martipops.surf.core.CourseNames.legacy(name);
     }
 
     /**
@@ -84,28 +175,37 @@ public final class Runs {
         return false;
     }
 
-    /** The dimension's built course was cleared: its runs go with it (a new course would race the old one). */
+    /**
+     * Everything in the dimension was cleared (/surf clear): its built courses' runs and times go with it, every
+     * revision's (and those kept before revisions were).
+     */
     public static void courseCleared(ServerLevel level) {
-        if (!ServerSurf.loadedMap(level.dimension()).isEmpty()) return;
-        String name = BUILT + level.dimension().identifier().getNamespace() + "_" + level.dimension().identifier().getPath().replace('/', '_');
-        Path d = dir(level.getServer(), name);
-        try (var s = Files.walk(d)) {
-            for (Path f : s.sorted(java.util.Comparator.reverseOrder()).toList()) Files.deleteIfExists(f);
-        } catch (IOException e) {
-            // Nothing saved there.
+        MinecraftServer server = level.getServer();
+        Path root = Ghosts.dir(server).resolve(RUNS_DIR);
+        if (Files.isDirectory(root)) {
+            try (var dirs = Files.list(root)) {
+                for (Path d : dirs.filter(x -> isBuilt(level.dimension(), x.getFileName().toString())).toList()) {
+                    try (var s = Files.walk(d)) {
+                        for (Path f : s.sorted(java.util.Comparator.reverseOrder()).toList()) Files.deleteIfExists(f);
+                    }
+                }
+            } catch (IOException e) {
+                SurfMod.LOG.warn("Can't remove the built course's runs in {}: {}", root, e.toString());
+            }
         }
-        Times.clearCourse(level.getServer(), name);
+        Times.clearCourses(server, name -> isBuilt(level.dimension(), name));
     }
 
     /**
      * A finish the server accepted, waiting for its recording. onVerified: what to do once the recording reproduces
-     * (RunVerify), asked at askedAt (seconds); null when no verification is wanted (the server's checks are off).
+     * (RunVerify), false if the finish isn't counted after all (then its recording isn't kept), asked at askedAt
+     * (seconds); null when no verification is wanted (the server's checks are off).
      * track: main or a bonus. physicsTag: what the run was set with; a tag other than the standard is verified with
      * the physics it names. Only a standard main-course recording is kept (ghosts race from the main start, with the
      * standard physics).
      */
     private record Finish(ResourceKey<Level> dim, Course course, long ticks, double tickRate, Style style, int track, String physicsTag,
-                          Runnable onVerified, double askedAt, boolean bhop) {
+                          java.util.function.BooleanSupplier onVerified, double askedAt, boolean bhop) {
         boolean standard() {
             return physicsTag == null || ServerRules.get().board(physicsTag, bhop).isEmpty();
         }
@@ -153,8 +253,9 @@ public final class Runs {
      * the board). A recording that doesn't, or none within RECORDING_WAIT, refuses the finish. Returns false if
      * there's no course here to keep runs for.
      */
-    static boolean finished(ServerPlayer p, long ticks, double tickRate, Style style, int track, String physicsTag, Runnable onVerified) {
-        Course c = course(p.level().dimension());
+    static boolean finished(ServerPlayer p, long ticks, double tickRate, Style style, int track, String physicsTag,
+                            java.util.function.BooleanSupplier onVerified) {
+        Course c = course(p.level().dimension(), track);
         if (c == null) return false;
         Finish f = new Finish(p.level().dimension(), c, ticks, tickRate, style, track, physicsTag, onVerified,
             System.nanoTime() / NANOS_PER_SECOND, ServerSurf.mode(p) == SurfMode.BHOP);
@@ -177,7 +278,8 @@ public final class Runs {
                 refuse(p, f, why);
                 return;
             }
-            f.onVerified().run();
+            // Not counted after all (the course changed during the run): nor kept.
+            if (!f.onVerified().getAsBoolean()) return;
         }
         // A load test bot's run is never kept (Bots).
         if (f.track() != Zone.MAIN || !f.standard() || Bots.is(p)) return;
@@ -480,6 +582,8 @@ public final class Runs {
     }
 
     public static void clear() {
+        revisions.clear();
+        layouts.clear();
         finishes.clear();
         uploads.clear();
         nextPart.clear();

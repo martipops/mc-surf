@@ -267,6 +267,27 @@ public final class SurfCommands {
                 .then(Commands.literal("clear").executes(c -> selfTestPush(c.getSource().getPlayerOrException(), false))))
             .then(Commands.literal("bonus").executes(c -> selfTestBonus(c.getSource().getPlayerOrException(), true))
                 .then(Commands.literal("clear").executes(c -> selfTestBonus(c.getSource().getPlayerOrException(), false))))
+            // The scenario legs' courses (client/ScenarioTest): a main start and end at x y z, length blocks apart.
+            .then(Commands.literal("course")
+                .then(Commands.literal("clear").executes(c -> selfTestCourseClear(c.getSource().getPlayerOrException())))
+                .then(Commands.literal("mapcheckpoint").then(Commands.argument("x", IntegerArgumentType.integer())
+                    .then(Commands.argument("y", IntegerArgumentType.integer()).then(Commands.argument("z", IntegerArgumentType.integer())
+                        .then(Commands.argument("index", IntegerArgumentType.integer(1))
+                            .executes(c -> selfTestMapCheckpoint(c.getSource().getPlayerOrException(), IntegerArgumentType.getInteger(c, "x"),
+                                IntegerArgumentType.getInteger(c, "y"), IntegerArgumentType.getInteger(c, "z"),
+                                IntegerArgumentType.getInteger(c, "index"))))))))
+                // play.sh selftest-boards: the course's board broken (or fixed), and whether a run of the player's is kept.
+                .then(Commands.literal("board").then(Commands.argument("how", StringArgumentType.word())
+                    .executes(c -> selfTestBoard(c.getSource().getPlayerOrException(), StringArgumentType.getString(c, "how")))))
+                .then(Commands.literal("kept").executes(c -> selfTestKept(c.getSource().getPlayerOrException())))
+                .then(Commands.literal("edit").executes(c -> selfTestCourseEdit(c.getSource().getPlayerOrException(), true))
+                    .then(Commands.literal("clear").executes(c -> selfTestCourseEdit(c.getSource().getPlayerOrException(), false))))
+                .then(Commands.argument("x", IntegerArgumentType.integer()).then(Commands.argument("y", IntegerArgumentType.integer())
+                    .then(Commands.argument("z", IntegerArgumentType.integer())
+                        .then(Commands.argument("length", IntegerArgumentType.integer(1, SELFTEST_COURSE_MAX))
+                            .executes(c -> selfTestCourse(c.getSource().getPlayerOrException(), IntegerArgumentType.getInteger(c, "x"),
+                                IntegerArgumentType.getInteger(c, "y"), IntegerArgumentType.getInteger(c, "z"),
+                                IntegerArgumentType.getInteger(c, "length"))))))))
             .then(Commands.literal("where").executes(c -> {
                 ServerPlayer p = c.getSource().getPlayerOrException();
                 SurfMod.LOG.info("SELFTEST server sees {} at ({}, {}, {}), mode {}", p.getName().getString(),
@@ -496,6 +517,86 @@ public final class SurfCommands {
             Zone.Kind.END, 0).withTrack(SELFTEST_BONUS));
         return 1;
     }
+
+    /**
+     * The scenario legs' course (client/ScenarioTest): its main start round x y z (the player's feet, on the floor the
+     * test lays), its end length blocks along +X; the same numbers always make the same course (its revision). Any
+     * main start and end the builder had go first; the player stands in the start, facing +X.
+     */
+    private static int selfTestCourse(ServerPlayer p, int x, int y, int z, int length) {
+        ServerLevel level = p.level();
+        ServerSurf.removeZones(level, q -> q.group() == 0 && q.track() == Zone.MAIN && (q.kind() == Zone.Kind.START || q.kind() == Zone.Kind.END));
+        double cx = x + CENTRE, cz = z + CENTRE, h = SELFTEST_COURSE_HALF;
+        ServerSurf.setTimerZone(level, new Zone(0, cx - SELFTEST_COURSE_START, y, cz - h, cx + SELFTEST_COURSE_START, y + SELFTEST_COURSE_HIGH, cz + h,
+            cx, y, cz, -90, Zone.Kind.START, 0));
+        ServerSurf.setTimerZone(level, new Zone(0, cx + length, y, cz - h, cx + length + SELFTEST_BONUS_DEPTH, y + SELFTEST_COURSE_HIGH, cz + h,
+            cx, y, cz, -90, Zone.Kind.END, 0));
+        p.teleportTo(level, cx, y, cz, java.util.Set.of(), -90, 0, true);
+        return 1;
+    }
+
+    /** The main course's board here broken or fixed (Times.selfTestBreak); its file in the log and the player's chat. */
+    private static int selfTestBoard(ServerPlayer p, String how) {
+        Runs.Course c = Runs.course(p.level().dimension());
+        if (c == null) return selfTestSay(p, "SELFTEST board " + how + ": no course here");
+        try {
+            Path f = Times.selfTestBreak(p.level().getServer(), c.key(), how);
+            return selfTestSay(p, "SELFTEST board " + how + ": " + (f == null ? "not done" : f));
+        } catch (IOException e) {
+            return selfTestSay(p, "SELFTEST board " + how + ": " + e);
+        }
+    }
+
+    /** Whether a run of the player's is kept on the main course here (their ghost): "kept none" or "kept <file>". */
+    private static int selfTestKept(ServerPlayer p) {
+        Runs.Course c = Runs.course(p.level().dimension());
+        if (c == null) return selfTestSay(p, "SELFTEST kept: no course here");
+        Path f = Runs.dir(p.level().getServer(), c.key(), net.martipops.surf.core.Style.NORMAL)
+            .resolve(p.getUUID() + net.martipops.surf.core.replay.RunReplay.EXTENSION);
+        return selfTestSay(p, "SELFTEST kept " + (java.nio.file.Files.isRegularFile(f) ? f : "none") + " on " + c.key());
+    }
+
+    private static int selfTestSay(ServerPlayer p, String line) {
+        SurfMod.LOG.info(line);
+        p.sendSystemMessage(Component.literal(line));
+        return 1;
+    }
+
+    /** The scenario legs' course edit: a block-sized brush over the player (make), gone again (not). */
+    private static int selfTestCourseEdit(ServerPlayer p, boolean make) {
+        ServerLevel level = p.level();
+        if (!make) return ServerSurf.remove(level, selfTestEdit);
+        double x = Math.floor(p.getX()), y = Math.floor(p.getY()) + SELFTEST_EDIT_UP, z = Math.floor(p.getZ());
+        selfTestEdit = ServerSurf.add(level, null, List.of(Brush.box(0, 0, 0x808080, x, y, z, x + 1, y + 1, z + 1)), 0).stream()
+            .mapToLong(b -> b.id).toArray();
+        return 1;
+    }
+
+    /**
+     * A main checkpoint of the loaded map's own group, numbered index, in a box over the block at x y z: for the self-test
+     * map, which has none, so renumbering a built checkpoint onto a map's number can be tried. Unloading takes it.
+     */
+    private static int selfTestMapCheckpoint(ServerPlayer p, int x, int y, int z, int index) {
+        Integer group = ServerSurf.loadedGroup(p.level().dimension());
+        if (group == null) return 0;
+        double cx = x + CENTRE, cz = z + CENTRE;
+        ServerSurf.addZones(p.level(), List.of(new Zone(group, cx - SELFTEST_COURSE_START, y + 1, cz - SELFTEST_COURSE_START,
+            cx + SELFTEST_COURSE_START, y + 1 + SELFTEST_COURSE_HIGH, cz + SELFTEST_COURSE_START, cx, y + 1, cz, 0, Zone.Kind.CHECKPOINT, index)));
+        return 1;
+    }
+
+    /** The scenario legs' zones and edit gone: every zone the builder (group 0) has here. */
+    private static int selfTestCourseClear(ServerPlayer p) {
+        ServerSurf.remove(p.level(), selfTestEdit);
+        selfTestEdit = new long[0];
+        return ServerSurf.removeZones(p.level(), q -> q.group() == 0);
+    }
+
+    private static long[] selfTestEdit = new long[0];
+    /** The scenario course: its start this far each way along X, both zones this far each way along Z and this tall. */
+    private static final double SELFTEST_COURSE_START = 2, SELFTEST_COURSE_HALF = 3, SELFTEST_COURSE_HIGH = 4, CENTRE = 0.5;
+    /** The longest scenario course; how far above the player the edit's brush goes. */
+    private static final int SELFTEST_COURSE_MAX = 64, SELFTEST_EDIT_UP = 12;
 
     /** The self-test's push: +X at this speed (units/s), over a box this long ahead and this far each side (blocks). */
     public static final double SELFTEST_PUSH_SPEED = 600, SELFTEST_PUSH_LENGTH = 4, SELFTEST_PUSH_HALF = 1.5;

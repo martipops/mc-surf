@@ -15,6 +15,7 @@
 #   scripts/play.sh perf [instance] frame, tick and packet times on a big map and a big built course (test-instances/perf)
 #   scripts/play.sh shots [instance] z-fighting screenshots, before and after (test-instances/perf/screenshots)
 #   scripts/play.sh selftest-persist generated ramps across a dev server restart (stops the dev server at the end)
+#   scripts/play.sh selftest-boards finishes on boards that can't be saved, across a dev server restart (stops it too)
 #   scripts/play.sh stop       stops this repo's dev server
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -46,7 +47,7 @@ export SURF_BUNDLE_MAPS="${SURF_BUNDLE_MAPS-1}"
 DEFAULT_SELFTEST_MAP=surf_beginner
 [ -f "maps/$DEFAULT_SELFTEST_MAP.bsp" ] || DEFAULT_SELFTEST_MAP=
 export SURF_SELFTEST_MAP="${SURF_SELFTEST_MAP-$DEFAULT_SELFTEST_MAP}"
-SELFTEST_PASS="RESULT surf PASS, bhop PASS, tool PASS, timer PASS, spline PASS, replay PASS, practice PASS, styles PASS, gen PASS, blocks PASS, panel PASS, zones PASS, scaffold PASS, cost PASS, api PASS, keys PASS, bonus PASS, push PASS, check PASS, history PASS, viewer PASS, pause PASS, checkpoints PASS, defaults PASS, rampbug PASS, pipes PASS, buildpause PASS"
+SELFTEST_PASS="RESULT surf PASS, bhop PASS, tool PASS, timer PASS, spline PASS, replay PASS, practice PASS, styles PASS, gen PASS, blocks PASS, panel PASS, zones PASS, scaffold PASS, cost PASS, api PASS, keys PASS, bonus PASS, push PASS, check PASS, history PASS, viewer PASS, pause PASS, checkpoints PASS, defaults PASS, rampbug PASS, pipes PASS, buildpause PASS, scenarios PASS"
 [ -n "$SURF_SELFTEST_MAP" ] && SELFTEST_PASS="$SELFTEST_PASS, maps PASS"
 mkdir -p "$LOGS"
 
@@ -132,6 +133,27 @@ start_server() {
   exit 1
 }
 
+# Test clients make no sound: they run unattended (often while someone plays or shares their screen nearby), and
+# were heard. OpenAL's null output for every client this script starts, a new game folder's included; and in each
+# test game folder there already, master volume 0 (as if set in the game), in case a client opens a real device.
+# The clients people play (sp, fresh, mp, mp2) keep their sound.
+MUTED_MASTER="soundCategory_master:0.0"
+mute_test_clients() {
+  export ALSOFT_DRIVERS=null
+  local d f tmp
+  for d in run/selftest* run/*-selftest* run/watcher run/ghostvideo test-instances/*; do
+    f="$d/options.txt"
+    [ -f "$f" ] || continue
+    grep -qx "$MUTED_MASTER" "$f" && continue
+    tmp="$f.partial"
+    { grep -v '^soundCategory_master:' "$f" || true; echo "$MUTED_MASTER"; } > "$tmp"
+    mv "$tmp" "$f"
+  done
+}
+case "${1:-sp}" in
+  sp|fresh|mp|mp2|server|stop) ;;
+  *) mute_test_clients ;;
+esac
 
 case "${1:-sp}" in
   sp) exec ./gradlew "$NODE:runClient" --console=plain ;;
@@ -340,6 +362,29 @@ case "${1:-sp}" in
     grep -q "RESULT persist-build PASS" "$LOGS/selftest-persist-build.log"
     grep -q "RESULT persist PASS" "$LOGS/selftest-persist-check.log"
     [ "$before" = "$after" ]
+    ;;
+  selftest-boards)
+    # Boards that can't be saved, across a restart (ScenarioTest.boards): runs on a course whose board can't be
+    # written, then can't be read, are refused (no rank, no announced place) and keep no run; after the server stops
+    # cleanly and starts again, none of it is there. The server's "SELFTEST kept" lines come back in the chat log.
+    start_server
+    SURF_SELFTEST_BOARDS=build SURF_SELFTEST_MAP= timeout "$SELFTEST_TIMEOUT" ./gradlew "$NODE:runSelftest" --console=plain \
+      > "$LOGS/selftest-boards-build.log" 2>&1 < /dev/null || true
+    grep "SELFTEST\|finished in" "$LOGS/selftest-boards-build.log" | cut -c1-240
+    "$0" stop
+    start_server
+    SURF_SELFTEST_BOARDS=check SURF_SELFTEST_MAP= timeout "$SELFTEST_TIMEOUT" ./gradlew "$NODE:runSelftest" --console=plain \
+      > "$LOGS/selftest-boards-check.log" 2>&1 < /dev/null || true
+    grep "SELFTEST" "$LOGS/selftest-boards-check.log" | cut -c1-240
+    "$0" stop
+    refused="$(grep -c '\[CHAT\] SurfDev finished in .* (not saved)' "$LOGS/selftest-boards-build.log" || true)"
+    ranked="$(grep -c '\[CHAT\] SurfDev finished in .*#' "$LOGS/selftest-boards-build.log" || true)"
+    kept="$(grep -h '\[CHAT\] SELFTEST kept' "$LOGS/selftest-boards-build.log" "$LOGS/selftest-boards-check.log" | grep -vc 'kept none' || true)"
+    nones="$(grep -h '\[CHAT\] SELFTEST kept none' "$LOGS/selftest-boards-build.log" "$LOGS/selftest-boards-check.log" | wc -l)"
+    echo "boards: $refused finishes not saved (want 2), $ranked ranked (want 0), $nones 'kept none' (want 3), $kept kept (want 0)"
+    grep -q "RESULT boards-build PASS" "$LOGS/selftest-boards-build.log"
+    grep -q "RESULT boards-check PASS" "$LOGS/selftest-boards-check.log"
+    [ "$refused" = 2 ] && [ "$ranked" = 0 ] && [ "$nones" = 3 ] && [ "$kept" = 0 ]
     ;;
   mpcheck)
     start_server

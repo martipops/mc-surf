@@ -21,10 +21,10 @@ public final class BoardStore {
         + " server log)";
 
     /**
-     * A submitted finish: the board's answer, or why it wasn't taken (refused; result is then null). notSaved: why a
-     * personal best the board took couldn't be written (null if it was, or nothing changed).
+     * A submitted finish: the board's answer, or why it wasn't taken (refused, its file closed or not written; result
+     * is then null).
      */
-    public record Submitted(Leaderboard.Result result, String refused, String notSaved) {}
+    public record Submitted(Leaderboard.Result result, String refused) {}
 
     private final Map<String, Leaderboard> boards = new HashMap<>();
     /** Boards whose file couldn't be read (or kept, damaged): never saved over. */
@@ -62,6 +62,18 @@ public final class BoardStore {
         });
     }
 
+    /**
+     * The board to show (as board), kept in memory only if it holds something: a board with no times and no file isn't
+     * kept, so looking up courses that never get a finish (a built course's revisions as it's edited) grows nothing.
+     */
+    public Leaderboard view(String key, Path f) {
+        Leaderboard kept = boards.get(key);
+        if (kept != null) return kept;
+        if (main(key) && !mainOpen) return new Leaderboard();
+        if (!java.nio.file.Files.exists(f)) return new Leaderboard();
+        return board(key, f);
+    }
+
     /** Why the board can't be saved now, or null if it can. */
     public String refusal(String key) {
         if (main(key) && !mainOpen) return OLD_MOVEMENT;
@@ -69,13 +81,22 @@ public final class BoardStore {
         return null;
     }
 
-    /** Puts a finish on the board and saves it if it changed; refused (the board untouched) if it couldn't be saved. */
+    /**
+     * Puts a finish on the board and saves it if it changed; refused (the board untouched) if it couldn't be saved.
+     * A personal best goes on a copy, written first: only once its file is written is it the board, so a write that
+     * fails (a full disk, a folder gone) is a refusal, and nothing ranks or is announced that a restart would lose.
+     */
     public Submitted submit(String key, Path f, Style style, Leaderboard.Entry e) {
         Leaderboard b = board(key, f);
         String why = refusal(key);
-        if (why != null) return new Submitted(null, why, null);
-        Leaderboard.Result r = b.submit(style, e);
-        return new Submitted(r, null, r.personalBest() ? write(key, f, b) : null);
+        if (why != null) return new Submitted(null, why);
+        Leaderboard next = Leaderboard.decode(b.encode());
+        Leaderboard.Result r = next.submit(style, e);
+        if (!r.personalBest()) return new Submitted(r, null);
+        String failed = write(key, f, next);
+        if (failed != null) return new Submitted(null, failed);
+        boards.put(key, next);
+        return new Submitted(r, null);
     }
 
     /** Writes b as the board's file: null if written, else why not. */
