@@ -181,3 +181,18 @@ Copyright (C) 2026 martipops. mc-surf is free software under the GNU General Pub
 (GPL-3.0-only, see [LICENSE](LICENSE)): you may use, share and change it, and anything you distribute that's built
 from it must be under the same license, with its source. mc-surf is not affiliated with Valve, Mojang, Microsoft or Momentum Mod. Counter-Strike:
 Source and its maps belong to their owners and authors; none of them are included here.
+
+<img width="1920" height="1080" alt="utopia" src="https://github.com/user-attachments/assets/745c5289-52ca-4cc5-8128-9af02611a0c9" />
+<img width="3072" height="1728" alt="tutorial" src="https://github.com/user-attachments/assets/c3371fcf-16c3-4b86-ac9f-b733ffe69f1d" />
+<img width="1920" height="1080" alt="surf" src="https://github.com/user-attachments/assets/1ef48b53-658f-454f-b2d2-98d2ea33d629" />
+<img width="3072" height="1728" alt="settings" src="https://github.com/user-attachments/assets/874b665d-5df7-4eda-8d24-d5e97d8bc4e2" />
+<img width="3072" height="1728" alt="pipes" src="https://github.com/user-attachments/assets/f1193299-82a7-45b4-bb75-61b6e038a49c" />
+<img width="1920" height="1080" alt="curve" src="https://github.com/user-attachments/assets/21616270-1704-4e55-acc8-de856ba53d20" />
+<img width="1920" height="1080" alt="course" src="https://github.com/user-attachments/assets/44353939-c95f-484a-9409-608419eedd72" />
+
+
+https://github.com/user-attachments/assets/6de6ead4-a088-4d5e-9a7d-5cb6fe0213ea
+
+<img width="720" height="405" alt="clip" src="https://github.com/user-attachments/assets/4cd1f0df-5ea8-48d9-8a23-569b931241fe" />
+<img width="3072" height="1728" alt="builder" src="https://github.com/user-attachments/assets/6b54e83d-da8f-4038-9bc0-74e7c5a51219" />
+
