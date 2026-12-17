@@ -1,8 +1,8 @@
 name: Release
 
 # Cut by hand (Actions > Release > Run workflow). Builds every node from the chosen commit of main, names the jars
-# mc-surf-<version>+<minecraft>-<loader>.jar, tags v<version>, and makes a GitHub release whose notes are that
-# version's CHANGELOG.md section.
+# mc-surf-<version>+<minecraft>-<loader>.jar, tags v<version>, and makes a GitHub release (the jars and a SHA256SUMS
+# file) whose notes are that version's CHANGELOG.md section.
 #
 # Before running: set mod.version in stonecutter.properties.toml and add a "## [<version>]" section to CHANGELOG.md,
 # in a merged pull request. The workflow refuses if either doesn't match the version you type.
@@ -105,12 +105,15 @@ jobs:
           done
           ls -l dist
           [ "$(ls dist | wc -l)" -eq 5 ]
+          ( cd dist && sha256sum *.jar > SHA256SUMS )
+          cat dist/SHA256SUMS
 
       - uses: actions/upload-artifact@v7
         with:
           name: release
           path: |
             dist/*.jar
+            dist/SHA256SUMS
             release-notes.md
           retention-days: 30
 
@@ -129,7 +132,7 @@ jobs:
         run: |
           set -euo pipefail
           pre=""; [ "${{ inputs.prerelease }}" = "true" ] && pre="--prerelease"
-          gh release create "v$VERSION" dist/*.jar \
+          gh release create "v$VERSION" dist/*.jar dist/SHA256SUMS \
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
             --title "mc-surf $VERSION" --notes-file release-notes.md $pre
 

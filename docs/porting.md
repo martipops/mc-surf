@@ -124,7 +124,7 @@ so a port of it (first the standalone editor, `~/Developer/surf-editor`) can pro
 
 - `testdata/gen/cases/*.graph.json`: graphs in the saved graph format (`Graph.encode`), each covering a feature:
   lines, arcs, mitred corners, smooth splines with tension, a branch and a merge, a bend tighter than the ramp is
-  wide (pinched), closed and open pipes, a texture.
+  wide (pinched), closed and open pipes, a texture, and (format 6) a 3-point arc node and arcs turning `"auto"`.
 - `testdata/gen/<case>.json`: the graph again, and per link in the graph's order its brushes, each with its colour,
   material (if textured), planes `[nx, ny, nz, d]` (solid where n·p ≤ d) and corners, plus a `tolerance` (blocks).
 

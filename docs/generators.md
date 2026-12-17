@@ -9,8 +9,22 @@ from it on load. Loading or unloading a map leaves generated ramps alone; `/surf
 | Item | Recipe | Ramp to the next node |
 |---|---|---|
 | Line Ramp Node | 4 smooth stone, 4 iron ingots, 1 redstone (shaped, makes 4) | straight |
-| Arc Ramp Node | a Line Ramp Node and a copper ingot | a circular arc bulging to the right |
+| Arc Ramp Node | a Line Ramp Node and a copper ingot | a circular arc turning by its Turn (Auto: carrying on from the ramp before it) |
 | Spline Ramp Node | a Line Ramp Node and an amethyst shard | a smooth curve through its neighbours |
+| 3-point Arc Ramp Node | a Line Ramp Node and a gold ingot | the ramps in and out of it are one circle through it and its two neighbours |
+
+**Arcs by turn.** An arc's Turn is how far its ridge changes direction from one point to the next (degrees,
+right or left; 180 is a half circle). **Auto**, what a new Arc Ramp Node starts on, turns just as far as keeps the
+ridge's direction from the ramp before it (at a chain's start: into the ramp after it), so a line into an auto
+arc has no corner, and a run of auto arcs flows on from one to the next. Saved, a turn is still the arc's bend
+(`curvature`, or a segment's `bend`: the bulge over the distance, so turn = 4 atan(2 bend), a bulge to the right
+turning left), and Auto is `"auto"`.
+
+**3-point arcs.** Place one between two others: the two ramps through it lie on the one circle through all three
+points, so it bends smoothly through the middle one and you choose the curve by where you put the points. With
+the three in a line its ramps are straight. At a chain's end (no neighbour on one side) it makes no circle: the
+ramp out of it is straight, and one into it keeps the curve of the point before. A link with its own segment
+keeps its own curve, unless that curve is 3-point too.
 
 A node item places a point (a node), not a block, so nothing is ever in the way (`docs/builder-plan.md` D1-D3,
 D9). Holding one (or the Ramp Tool) shows the build view: points, links with a direction mark, your selected
@@ -137,7 +151,8 @@ warns when a face is standable (45.57 degrees or less) or leans past upright.
 
 **Segments** (`Graph.Segment`): a link without its own segment follows its first point's kind, curvature and
 segments, as before. A link with its own is saved as `{"from", "to", "curve", "bend", "pieces"}` in the graph
-file, which is then format 2 (older builds refuse it rather than lose the curves).
+file, which is then format 2 (older builds refuse it rather than lose the curves). A graph with a 3-point arc
+or an Auto turn is format 6; one without is written exactly as before.
 
 **Joints** (`Node.Joint`, builder plan D6): where two ramps meet at a point they end on one shared section.
 - **Corner:** they meet at an angle on a mitred section (every point saved before joints, and `/surf gen`
@@ -196,7 +211,8 @@ exactly (the rampbug fuzzer checks pipes too: `PipeRampbugTest`). Saved as forma
 | `/surf gen move` | moves the current node to you; its ramps follow |
 | `/surf gen link` / `unlink` | links (or unlinks) the current node and the nearest other |
 | `/surf gen remove` | removes the current node and its ramps |
-| `/surf gen set kind\|sides\|width\|height\|curvature\|segments ...` | tunes the current node |
+| `/surf gen set kind\|sides\|width\|height\|curvature\|segments ...` | tunes the current node (kinds: `line`, `arc`, `spline`, `arc3`) |
+| `/surf gen set turn <degrees>\|auto` | an arc's turn (positive: right), or Auto |
 | `/surf gen set texture <block>` | the block its ramp is built with (palette names, or `colour`) |
 | `/surf gen info` | counts, and the current node |
 

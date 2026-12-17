@@ -20,7 +20,8 @@ import net.neoforged.neoforge.common.ModConfigSpec;
 final class NeoForgeClientConfig {
     static final ModConfigSpec SPEC;
     private static final ModConfigSpec.DoubleValue UNITS_PER_BLOCK, TICK_RATE, SURF_AIR_ACCELERATE, BHOP_AIR_ACCELERATE, GRAVITY, MAX_VELOCITY;
-    private static final ModConfigSpec.BooleanValue AUTO_BHOP, CSS_RAMPBUGS, SHOW_HUD, SHOW_SYNC, SHOW_KEYS, SHOW_TIMER, SHOW_HINTS, MAP_TEXTURES, ONBOARDED;
+    private static final ModConfigSpec.BooleanValue AUTO_BHOP, CSS_RAMPBUGS, SHOW_HUD, SHOW_SYNC, SHOW_KEYS, SHOW_TIMER, SHOW_HINTS, QUIET_CHAT, MAP_TEXTURES,
+        ONBOARDED;
     private static final ModConfigSpec.IntValue HISTORY_KEEP;
 
     static {
@@ -48,6 +49,8 @@ final class NeoForgeClientConfig {
         SHOW_KEYS = b.comment("The keys line under the speed: W A S D, jump, duck.").translation(key("showKeys")).define("showKeys", true);
         SHOW_TIMER = b.comment("The run timer line.").translation(key("showTimer")).define("showTimer", true);
         SHOW_HINTS = b.comment("Key hints for what to do next (in a start zone, on a ramp...).").translation(key("showHints")).define("showHints", true);
+        QUIET_CHAT = b.comment("Routine notices off chat: checkpoint splits only on the run HUD, the server's rules once a session.")
+            .translation(key("quietChat")).define("quietChat", true);
         MAP_TEXTURES = b.comment("Draw imported maps with their own textures, where this computer has the CS:S files (off: colours and a grid).")
             .translation(key("mapTextures")).define("mapTextures", true);
         ONBOARDED = b.comment("The first-run card was seen; false shows it again.").translation(key("onboarded")).define("onboarded", false);
@@ -87,6 +90,7 @@ final class NeoForgeClientConfig {
             ClientConfig.showKeys = SHOW_KEYS.get();
             ClientConfig.showTimer = SHOW_TIMER.get();
             ClientConfig.showHints = SHOW_HINTS.get();
+            ClientConfig.quietChat = QUIET_CHAT.get();
             ClientConfig.mapTextures = MAP_TEXTURES.get();
             ClientConfig.onboarded = ONBOARDED.get();
             ClientConfig.historyKeep = HISTORY_KEEP.get();
@@ -111,6 +115,7 @@ final class NeoForgeClientConfig {
         SHOW_KEYS.set(ClientConfig.showKeys);
         SHOW_TIMER.set(ClientConfig.showTimer);
         SHOW_HINTS.set(ClientConfig.showHints);
+        QUIET_CHAT.set(ClientConfig.quietChat);
         MAP_TEXTURES.set(ClientConfig.mapTextures);
         ONBOARDED.set(ClientConfig.onboarded);
         HISTORY_KEEP.set(ClientConfig.historyKeep);

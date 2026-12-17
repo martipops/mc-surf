@@ -8,13 +8,19 @@ import net.martipops.surf.core.V3;
  *
  * @param kind      LINE: straight to the next node. ARC: a circular arc to it, bulging sideways by curvature times the
  *                  distance (positive: to the right going along). SPLINE: a smooth curve through the nodes before and
- *                  after too, so a chain of spline nodes bends without corners.
+ *                  after too, so a chain of spline nodes bends without corners. ARC3: a 3-point arc through this node:
+ *                  the ramps in from the node before and out to the node after are one circle through all three (in
+ *                  plan), so the ridge keeps its direction here; straight with the three in a line. At a chain's
+ *                  end it makes no circle: the link out of it is straight, one into it keeps its own curve.
  * @param width     the ramp's width at the base (blocks); a one-sided ramp is half as wide (one slope of it). A pipe's
  *                  inside width (Profile)
  * @param height    the ridge's height above the base (blocks). Sides are surfable when steeper than 45.57 degrees:
  *                  height over half the width above 1.02. A pipe's inside height (Profile)
- * @param curvature an ARC's bulge as a fraction of the distance to the next node, -0.5 to 0.5 (0.5: a half circle);
- *                  a custom shape may read it too
+ * @param curvature an ARC's bulge as a fraction of the distance to the next node, -0.5 to 0.5 (0.5: a half circle),
+ *                  which sets how far it turns (turnDegrees: a bulge to the right turns left, 180 degrees for a half
+ *                  circle); or AUTO: as
+ *                  far as keeps the ridge's direction from the ramp before it (Generator). A custom shape may read it
+ *                  too
  * @param segments  pieces per link; 0 picks about one a block (curves need them, a LINE is one piece)
  * @param sides     both slopes (a classic surf ramp), or only the LEFT or RIGHT one (with a straight back). A
  *                  quarter-pipe's side (BOTH: RIGHT)
@@ -32,7 +38,21 @@ import net.martipops.surf.core.V3;
  */
 public record Node(long id, V3 at, Kind kind, double width, double height, double curvature, int segments, Sides sides, int color,
                    String texture, String shape, double bank, double bias, Joint joint, Profile profile) {
-    public enum Kind { LINE, ARC, SPLINE }
+    /** Saved and sent by ordinal too: new kinds go at the end. */
+    public enum Kind {
+        LINE("line"), ARC("arc"), SPLINE("spline"), ARC3("3-point arc");
+
+        private final String label;
+
+        Kind(String label) {
+            this.label = label;
+        }
+
+        /** What a player reads: "line", "arc", "spline", "3-point arc". */
+        public String label() {
+            return label;
+        }
+    }
 
     public enum Sides { BOTH, LEFT, RIGHT }
 
@@ -93,6 +113,14 @@ public record Node(long id, V3 at, Kind kind, double width, double height, doubl
     /** A face steeper than this leans over its base (degrees). */
     public static final double OVERHANG_DEGREES = 90;
     public static final double DEFAULT_WIDTH = 8, DEFAULT_HEIGHT = 5, DEFAULT_CURVATURE = 0.25;
+    /**
+     * An arc's curvature (or a segment's bend) that turns as far as keeps the ridge's direction from the ramp before
+     * it (or, at a chain's start, into the ramp after it). Not a number, so no arithmetic takes it for a bend: check
+     * with auto() first.
+     */
+    public static final double AUTO = Double.NaN;
+    /** The furthest an arc turns (degrees): a half circle, at curvature 0.5. */
+    public static final double MAX_TURN_DEGREES = 180;
     public static final int DEFAULT_COLOR = 0x5B8FD9;
     /** No custom shape: the kind's own path. */
     public static final String NO_SHAPE = "";
@@ -100,7 +128,7 @@ public record Node(long id, V3 at, Kind kind, double width, double height, doubl
     public Node {
         if (!(width >= MIN_SIZE && width <= MAX_SIZE)) throw new IllegalArgumentException("width " + width + ": " + MIN_SIZE + " to " + MAX_SIZE);
         if (!(height >= MIN_SIZE && height <= MAX_SIZE)) throw new IllegalArgumentException("height " + height + ": " + MIN_SIZE + " to " + MAX_SIZE);
-        if (!(Math.abs(curvature) <= MAX_CURVATURE)) throw new IllegalArgumentException("curvature " + curvature + ": -0.5 to 0.5");
+        if (!validBend(curvature)) throw new IllegalArgumentException("curvature " + curvature + ": -0.5 to 0.5, or auto");
         if (segments < 0 || segments > MAX_SEGMENTS) throw new IllegalArgumentException("segments " + segments + ": 0 to " + MAX_SEGMENTS);
         if (!Double.isFinite(at.x) || !Double.isFinite(at.y) || !Double.isFinite(at.z)) throw new IllegalArgumentException("position");
         if (texture == null) texture = Palette.NONE;
@@ -112,6 +140,40 @@ public record Node(long id, V3 at, Kind kind, double width, double height, doubl
         if (!(Math.abs(bank) <= maxBank)) throw new IllegalArgumentException("bank " + bank + ": -" + maxBank + " to " + maxBank);
         if (!(Math.abs(bias) <= MAX_BIAS)) throw new IllegalArgumentException("bias " + bias + ": -" + MAX_BIAS + " to " + MAX_BIAS);
         if (joint == null) joint = Joint.CORNER;
+    }
+
+    /** Whether a curvature or bend is AUTO. */
+    public static boolean auto(double bend) {
+        return Double.isNaN(bend);
+    }
+
+    /** A curvature or bend within -0.5 to 0.5, or AUTO. */
+    public static boolean validBend(double bend) {
+        return auto(bend) || Math.abs(bend) <= MAX_CURVATURE;
+    }
+
+    /**
+     * How far an arc with this bend turns (degrees, positive to the right going along): -4 atan(2 bend), as an arc
+     * bulging to the right of its chord turns left.
+     */
+    public static double turnDegrees(double bend) {
+        return -Math.toDegrees(4 * Math.atan(2 * bend));
+    }
+
+    /** The bend that turns this far (degrees, positive to the right, -180 to 180; past that a half circle). */
+    public static double bendFor(double turnDegrees) {
+        double t = Math.max(-MAX_TURN_DEGREES, Math.min(MAX_TURN_DEGREES, turnDegrees));
+        // A half circle is exactly the old 0.5 (tan(45 degrees) is a hair under 1 in doubles).
+        if (Math.abs(t) == MAX_TURN_DEGREES) return -Math.copySign(MAX_CURVATURE, t);
+        return Math.max(-MAX_CURVATURE, Math.min(MAX_CURVATURE, -Math.tan(Math.toRadians(t) / 4) / 2));
+    }
+
+    /** A curvature or bend as a player reads it: "auto", "straight", or how far it turns ("90° right"). */
+    public static String turnText(double bend) {
+        if (auto(bend)) return "auto";
+        long deg = Math.round(turnDegrees(bend));
+        if (deg == 0) return "straight";
+        return Math.abs(deg) + "° " + (deg > 0 ? "right" : "left");
     }
 
     /** How far a node with this profile may bank (degrees either way). */
@@ -152,6 +214,32 @@ public record Node(long id, V3 at, Kind kind, double width, double height, doubl
 
     public Node withKind(Kind k) {
         return new Node(id, at, k, width, height, curvature, segments, sides, color, texture, shape, bank, bias, joint, profile);
+    }
+
+    /**
+     * Turned into another kind by a player: an arc made from another kind starts turning AUTO (so it carries on from
+     * the ramp before it), and a node that stops being an arc keeps a plain number (an AUTO it can't use would make
+     * its graph's file need the newest format); anything else is withKind.
+     */
+    public Node becoming(Kind k) {
+        return withKind(k).withCurvature(curvatureBecoming(kind, k, curvature));
+    }
+
+    /**
+     * A newly placed node's curvature, placed linked after from (null: starting a ramp): an arc copies the turn of
+     * an arc it follows, and otherwise starts AUTO; any other kind keeps a plain number (an AUTO copied from an arc
+     * it follows would only make its graph's file need the newest format).
+     */
+    public Node placedAfter(Node from) {
+        if (kind == Kind.ARC) return withCurvature(from != null && from.kind == Kind.ARC ? from.curvature : AUTO);
+        return auto(curvature) ? withCurvature(DEFAULT_CURVATURE) : this;
+    }
+
+    /** A curvature or bend going from one kind (or curve) to another: see becoming. */
+    public static double curvatureBecoming(Kind from, Kind to, double bend) {
+        if (to == Kind.ARC && from != Kind.ARC) return AUTO;
+        if (to != Kind.ARC && auto(bend)) return DEFAULT_CURVATURE;
+        return bend;
     }
 
     public Node withSize(double w, double h) {

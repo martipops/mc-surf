@@ -25,7 +25,11 @@ public final class SurfMod {
     public static final int MAX_PACKET_BYTES = 1 << 20;
     public static final String RAMP_TOOL_NAME = "ramp_tool";
     /**
-     * The packet protocol version both sides must share. 22: movement 3 (Physics.MOVEMENT: the tracer's leave fix);
+     * The packet protocol version both sides must share. 27: Zones come in pieces (first, last); 26: Board says whether
+     * the course ranks; 25: 3-point arcs (a kind ordinal older builds don't have)
+     * and auto arcs (a NaN curvature or bend), BuildView carries each point's kind and whether a link has its own
+     * segment; 24: Zones carry each zone's saved course (zone format 5); 23: the save dialog (DraftDialog, DraftSave,
+     * DraftResult); 22: movement 3 (Physics.MOVEMENT: the tracer's leave fix);
      * 21: ProfileInfo carries a drawn profile's section; 19: movement 2 (the rampbug fixes; Physics.MOVEMENT), so a
      * client with the old movement code can't join a server judging runs with the new; 16: zone screen packets (ZoneQuery,
      * ZoneInfo, ZoneEdit); 15: joints in NodeInfo, NodeEdit
@@ -34,7 +38,7 @@ public final class SurfMod {
      * segments, SegmentEdit; 12: BuildView, Build, NodeQuery by id; 10: push zones; 9: Finish carries the track; 8: NodeQuery, NodeInfo, NodeEdit (the node panel); 7: RunControl; 6: Mode, Finish and Board carry the physics
      * tag; 5: Rules; 4: Preview; 3: Board; 2: Mode and Finish carry the style.
      */
-    public static final String PROTOCOL = "22";
+    public static final String PROTOCOL = "27";
     /** Game masters' commands (26.4 dropped Commands.LEVEL_GAMEMASTERS; stonecutter.gradle.kts swaps this in). */
     public static final net.minecraft.server.permissions.PermissionCheck GAMEMASTERS =
         new net.minecraft.server.permissions.PermissionCheck.Require(net.minecraft.server.permissions.Permissions.COMMANDS_GAMEMASTER);
@@ -64,10 +68,12 @@ public final class SurfMod {
     public static void serverStarted(MinecraftServer server) {
         net.martipops.surf.server.Times.archiveOldMovement(server);
         ServerSurf.start(server);
+        net.martipops.surf.server.DraftSaves.start(server);
     }
 
     public static void serverStopping() {
         net.martipops.surf.server.Bots.shutdown();
+        net.martipops.surf.server.DraftSaves.stop();
         ServerSurf.stop();
     }
 
@@ -146,6 +152,8 @@ public final class SurfMod {
     public static void onReset(ServerPlayer p, SurfNet.Reset r) {
         int track = Math.max(net.martipops.surf.core.Zone.MAIN, Math.min(net.martipops.surf.core.Zone.MAX_TRACK, r.track()));
         if (!net.martipops.surf.server.RunHooks.toZone(p, net.martipops.surf.core.Zone.Kind.START, 0, track)) SurfCommands.reset(p);
+        // Their ghost race starts again with them, however soon they leave the start.
+        net.martipops.surf.server.Ghosts.reset(p);
         // After the teleport (packets arrive in order): the reset is done, so the client's practice can end.
         Platform.toPlayer(p, new SurfNet.RunControl(SurfNet.RunControl.RESET_DONE, r.id()));
     }
@@ -168,5 +176,7 @@ public final class SurfMod {
         public static void onNodeInfo(SurfNet.NodeInfo p) { net.martipops.surf.client.NodeScreen.onInfo(p); }
         public static void onBuildView(SurfNet.BuildView p) { net.martipops.surf.client.BuildView.onView(p); }
         public static void onZoneInfo(SurfNet.ZoneInfo p) { net.martipops.surf.client.ZoneScreen.onInfo(p); }
+        public static void onDraftDialog(SurfNet.DraftDialog p) { net.martipops.surf.client.SaveScreen.open(p); }
+        public static void onDraftResult(SurfNet.DraftResult p) { net.martipops.surf.client.SaveScreen.onResult(p); }
     }
 }

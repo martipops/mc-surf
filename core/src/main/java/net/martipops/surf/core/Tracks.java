@@ -25,10 +25,19 @@ public final class Tracks {
      * touches several), that track's end and checkpoints.
      */
     public static Touch touch(List<Zone> zones, int track, double x0, double y0, double z0, double x1, double y1, double z1) {
+        return touch(zones, zones, track, x0, y0, z0, x1, y1, z1);
+    }
+
+    /**
+     * The same, over the zones a run sees (seen: an isolated run's, CourseWorld.timedZones), with which group times
+     * each track worked out from all of them: leaving zones out never makes another group's track timing.
+     */
+    public static Touch touch(List<Zone> seen, List<Zone> all, int track, double x0, double y0, double z0, double x1, double y1, double z1) {
+        List<Zone> zones = seen;
         int start = NONE;
         boolean end = false;
         List<Integer> cps = new ArrayList<>();
-        Map<Integer, Integer> owners = owners(zones);
+        Map<Integer, Integer> owners = owners(all);
         for (Zone z : zones) {
             if (!timing(owners, z) || !z.touches(x0, y0, z0, x1, y1, z1)) continue;
             switch (z.kind()) {
@@ -64,6 +73,32 @@ public final class Tracks {
      */
     public static int owner(List<Zone> zones, int track) {
         return owners(zones).getOrDefault(track, BUILT);
+    }
+
+    /**
+     * The saved map (its course, name~r<revision>) whose zones time this track, or Zone.NOT_SAVED: the zones say it
+     * themselves (Zone.saved), whatever else the world remembers about what's loaded.
+     */
+    public static String savedCourse(List<Zone> zones, int track) {
+        for (Zone z : timed(zones, track)) if (z.isSaved()) return z.saved();
+        return Zone.NOT_SAVED;
+    }
+
+    /**
+     * An operator's timer zone z on a track a saved map times (/surf zone): it replaces the zones of its kind and track
+     * (and index, for a checkpoint), joins the owning map's group, and the track becomes a local edit (Zone.LOCAL_EDIT,
+     * on all the owner's timer zones there), so it still times the track but the track is no longer the map's course.
+     * zones is changed in place. The saved map's course, or null (no saved map times the track: nothing changed).
+     */
+    public static String setLocalEdit(List<Zone> zones, Zone z) {
+        String saved = savedCourse(zones, z.track());
+        if (saved.isEmpty()) return null;
+        int owner = owner(zones, z.track());
+        Zone edit = z.withGroup(owner).withSaved(saved).asLocalEdit();
+        zones.removeIf(q -> q.kind() == edit.kind() && q.track() == edit.track() && (edit.kind() != Zone.Kind.CHECKPOINT || q.index() == edit.index()));
+        zones.replaceAll(q -> q.timer() && q.track() == edit.track() && q.group() == owner ? q.asLocalEdit() : q);
+        zones.add(edit);
+        return saved.endsWith(Zone.LOCAL_EDIT) ? saved.substring(0, saved.length() - Zone.LOCAL_EDIT.length()) : saved;
     }
 
     /** The timer zones timing this track: its owner's (see owner) on it. */

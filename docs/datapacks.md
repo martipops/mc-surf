@@ -30,11 +30,13 @@ When a player finishes a run, before anything else reacts:
 |---|---|
 | `mcsurf.time` | This run, milliseconds. |
 | `mcsurf.best` | Their best on this board (map or its bonus, style, physics), milliseconds, this run counted. |
-| `mcsurf.rank` | Their rank on that board, 1 = the record. |
+| `mcsurf.rank` | Their rank on that board, 1 = the record; 0 when this finish ranks nowhere. |
 | `mcsurf.finishes` | Runs they've finished on this server, any map. |
 
-The objectives are made the first time they're needed (dummy, so nothing else changes them). `mcsurf.best` and
-`mcsurf.rank` are set only on a map with a board (a start and an end zone).
+The objectives are made the first time they're needed (dummy, so nothing else changes them). `mcsurf.best` is set
+only for a finish that ranks on a board. A finish that ranks nowhere sets `mcsurf.rank` to 0, so the last finish's
+rank never shows for this one. That covers a map with no board and a board the server couldn't save (the player is
+told their time wasn't saved). Test `execute if score @s mcsurf.rank matches 1..` before printing a rank.
 
 Then the function tag `#mcsurf:finish` runs, as the player, at their position:
 `data/mcsurf/tags/function/finish.json` with `{"values": ["yourpack:your_function"]}`. For example:

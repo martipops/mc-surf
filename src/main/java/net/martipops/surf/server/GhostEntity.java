@@ -47,6 +47,14 @@ public final class GhostEntity extends Entity {
             .build(KEY);
     }
 
+    /** The one player this ghost is sent to (its race's owner); null: everyone. */
+    java.util.UUID viewer;
+
+    /** Each player sees their own race only: the server never sends this body to anyone else. */
+    @Override public boolean broadcastToPlayer(net.minecraft.server.level.ServerPlayer player) {
+        return (viewer == null || viewer.equals(player.getUUID())) && super.broadcastToPlayer(player);
+    }
+
     @Override protected void defineSynchedData(SynchedEntityData.Builder builder) {}
     @Override public boolean hurtServer(ServerLevel level, DamageSource source, float amount) { return false; }
     @Override protected void readAdditionalSaveData(ValueInput input) {}

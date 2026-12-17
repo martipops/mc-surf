@@ -50,7 +50,11 @@ public final class Runs {
      * Where a dimension's runs are kept (key: the map file, or built-<dimension>) and how their Source-unit positions
      * map onto the world.
      */
-    public record Course(String key, V3 origin, double scale, int turns, boolean built) {}
+    /**
+     * A course: its key, where it sits, and whether it was built here. practice: a saved map's (format 2), whose runs
+     * don't go on a board until they collide with the map alone (plan I1, M2b).
+     */
+    public record Course(String key, V3 origin, double scale, int turns, boolean built, boolean practice) {}
 
     private static final float QUARTER_TURN_DEGREES = 90;
 
@@ -68,37 +72,34 @@ public final class Runs {
      */
     public static Course course(ResourceKey<Level> dim, int track) {
         String map = ServerSurf.loadedMap(dim);
-        Integer group = ServerSurf.loadedGroup(dim);
-        // Loaded before its group was kept: all its zones and brushes are the map's.
-        if (!map.isEmpty() && group == null) return mapCourse(dim, map);
-        List<Zone> zones = ServerSurf.zones(dim);
-        int owner = net.martipops.surf.core.Tracks.owner(zones, track);
-        if (owner != net.martipops.surf.core.Tracks.BUILT) {
-            return group != null && owner == group ? mapCourse(dim, map) : builtCourse(dim);
-        }
-        boolean start = false, end = false, anyStart = false, anyEnd = false;
-        for (Zone z : zones) {
-            if (z.group() != net.martipops.surf.core.Tracks.BUILT) continue;
-            boolean isStart = z.kind() == Zone.Kind.START, isEnd = z.kind() == Zone.Kind.END;
-            start |= isStart && z.track() == track;
-            end |= isEnd && z.track() == track;
-            anyStart |= isStart;
-            anyEnd |= isEnd;
-        }
-        boolean built = start && end;
-        if (!built && !map.isEmpty()) return mapCourse(dim, map);
-        if (!built && !(track == Zone.MAIN && anyStart && anyEnd)) return null;
-        return builtCourse(dim);
+        // The decision is core/CourseRoute's (tested there, stops part way through a save included). A track timed by
+        // a saved map's zones is that map's, practice, whatever the world's record of what's loaded says.
+        var r = net.martipops.surf.core.CourseRoute.route(ServerSurf.zones(dim), track, map, ServerSurf.loadedGroup(dim), ServerSurf.loadedMarker(dim));
+        return switch (r.kind()) {
+            case SAVED -> {
+                Course loaded = r.loaded() ? mapCourse(dim, map) : null;
+                // The record doesn't agree: a course of the zones' own, placed nowhere (a run on it may not verify).
+                yield loaded != null ? loaded : new Course(r.course(), V3.ZERO, 1, 0, false, true);
+            }
+            case MAP -> mapCourse(dim, map);
+            case BUILT -> builtCourse(dim);
+            case NONE -> null;
+        };
     }
 
     private static Course builtCourse(ResourceKey<Level> dim) {
-        return new Course(builtKey(dim), V3.ZERO, 1 / BUILT_UNITS_PER_BLOCK, 0, true);
+        return new Course(builtKey(dim), V3.ZERO, 1 / BUILT_UNITS_PER_BLOCK, 0, true, false);
     }
 
     private static Course mapCourse(ResourceKey<Level> dim, String map) {
         double[] place = ServerSurf.loadedPlace(dim);
+        // A saved map's course is its name and revision; one that can't be told (UNKNOWN) keeps the file name, and like a
+        // saved map is practice: it fails closed, never onto a board it may not belong on.
+        var kind = ServerSurf.loadedKind(dim);
+        String key = kind == net.martipops.surf.core.LoadedCourse.Kind.SAVED ? ServerSurf.savedCourse(dim) : map;
         return place == null ? null
-            : new Course(map, new V3(place[0], place[1], place[2]), place[3], (int) place[ServerSurf.PLACE_TURNS], false);
+            : new Course(key, new V3(place[0], place[1], place[2]), place[3], (int) place[ServerSurf.PLACE_TURNS], false,
+                kind != net.martipops.surf.core.LoadedCourse.Kind.LEGACY);
     }
 
     /** The name every built course of the dimension starts with: built-<namespace>_<path>. */
@@ -168,7 +169,7 @@ public final class Runs {
         int n = r.frames().size(), exit = Math.min(r.header().startFrame(), n - 1);
         for (int i = Math.max(0, exit - 1); i <= exit && i >= 0; i++) {
             RunReplay.Frame fr = r.frames().get(i);
-            if (Ghosts.touching(zones, BspImport.Result.place(c.origin(), c.scale(), c.turns(), fr.x(), fr.y(), fr.z()), c.scale(), Zone.Kind.START)) {
+            if (Ghosts.touching(zones, BspImport.Result.place(c.origin(), c.scale(), c.turns(), fr.x(), fr.y(), fr.z()), Zone.Kind.START)) {
                 return true;
             }
         }
@@ -205,9 +206,14 @@ public final class Runs {
      * standard physics).
      */
     private record Finish(ResourceKey<Level> dim, Course course, long ticks, double tickRate, Style style, int track, String physicsTag,
-                          java.util.function.BooleanSupplier onVerified, double askedAt, boolean bhop) {
+                          java.util.function.BooleanSupplier onVerified, double askedAt, boolean bhop, net.martipops.surf.core.RunPin pin) {
         boolean standard() {
-            return physicsTag == null || ServerRules.get().board(physicsTag, bhop).isEmpty();
+            return physicsTag == null || rules().board(physicsTag, bhop).isEmpty();
+        }
+
+        /** The rules the run is held to: those in force when it left its start (its pin), else the server's now. */
+        net.martipops.surf.core.Rules rules() {
+            return pin != null ? pin.rules() : ServerRules.get();
         }
     }
 
@@ -221,6 +227,8 @@ public final class Runs {
     /** A whole recording that came before its finish was accepted (the server's check can take a tick or more). */
     private static final Map<UUID, Held> held = new HashMap<>();
     private record Held(RunReplay run, double at) {}
+    /** Players told what a saved replay does (once a server run). */
+    private static final java.util.Set<UUID> replayTold = new java.util.HashSet<>();
     /** A recording no finish claims is dropped after this long, seconds; so is an upload whose parts stop coming. */
     public static final double HELD_WAIT = RECORDING_WAIT, UPLOAD_WAIT = 30;
     /** When each player's upload in progress started (its first part). */
@@ -251,14 +259,15 @@ public final class Runs {
      * its recording comes next, kept if it's a standard main-course personal best. With onVerified, the recording
      * must first reproduce under the run's physics (RunVerify), and only then does onVerified run (the time goes on
      * the board). A recording that doesn't, or none within RECORDING_WAIT, refuses the finish. Returns false if
-     * there's no course here to keep runs for.
+     * there's no course here to keep runs for. pin: the run as it left its start (ServerSurf.pinRun), or null: it's
+     * verified against the pin's world and rules, not what the dimension holds by the time the recording arrives.
      */
     static boolean finished(ServerPlayer p, long ticks, double tickRate, Style style, int track, String physicsTag,
-                            java.util.function.BooleanSupplier onVerified) {
+                            net.martipops.surf.core.RunPin pin, java.util.function.BooleanSupplier onVerified) {
         Course c = course(p.level().dimension(), track);
         if (c == null) return false;
         Finish f = new Finish(p.level().dimension(), c, ticks, tickRate, style, track, physicsTag, onVerified,
-            System.nanoTime() / NANOS_PER_SECOND, ServerSurf.mode(p) == SurfMode.BHOP);
+            System.nanoTime() / NANOS_PER_SECOND, ServerSurf.mode(p) == SurfMode.BHOP, pin);
         Held early = held.remove(p.getUUID());
         if (early != null && matches(early.run(), f)) {
             complete(p, f, early.run());
@@ -307,7 +316,7 @@ public final class Runs {
         net.martipops.surf.core.MoveConfig cfg;
         double scale;
         if (f.standard()) {
-            cfg = ServerRules.get().standard().apply(mode.defaults(), f.bhop());
+            cfg = f.rules().standard().apply(mode.defaults(), f.bhop());
             scale = 1 / net.martipops.surf.core.Physics.STANDARD_UNITS_PER_BLOCK;
         } else {
             net.martipops.surf.core.Physics named = net.martipops.surf.core.Physics.parse(f.physicsTag());
@@ -321,12 +330,14 @@ public final class Runs {
             cfg.cssRampbugs = net.martipops.surf.core.Physics.cssRampbugs(f.physicsTag());
             scale = 1 / net.martipops.surf.core.Physics.unitsPerBlock(f.physicsTag());
         }
-        net.martipops.surf.core.Tracer tracer = new net.martipops.surf.core.Tracer(ServerSurf.brushes(f.dim()),
-            net.martipops.surf.LevelBlocks.of(p.level()), scale);
+        // A saved map's track: the isolated world as the run's start found it (its pin), whatever the dimension holds now.
+        net.martipops.surf.core.RunPin pin = f.pin();
+        net.martipops.surf.core.CourseWorld world = pin != null && pin.world() != null && pin.track() == f.track() ? pin.world()
+            : world(p, f.dim(), f.track());
         net.martipops.surf.core.replay.RunVerify.Result r;
         try {
-            r = net.martipops.surf.core.replay.RunVerify.verify(run.frames(), run.header().startFrame(), run.endFrame(), cfg, tracer,
-                ServerSurf.zones(f.dim()), scale);
+            r = net.martipops.surf.core.replay.RunVerify.verify(run.frames(), run.header().startFrame(), run.endFrame(), cfg, world.tracer(scale),
+                world.zones, scale);
         } catch (RuntimeException e) {
             // A recording the checks didn't foresee: refused, never counted unchecked (and the server thread goes on).
             SurfMod.LOG.warn("Run of {} couldn't be verified", p.getName().getString(), e);
@@ -342,6 +353,17 @@ public final class Runs {
             String.format(Locale.ROOT, "%.3f", r.worst()), r.worstFrame(), r.ok() ? "ok" : "REFUSED");
         return r.ok() ? null : String.format(Locale.ROOT, "your recording doesn't follow the server's physics (%d of %d steps off, worst by %.1f units)",
             r.misses(), r.steps(), r.worst());
+    }
+
+    /**
+     * What a run on this track is verified against (core/CourseWorld, plan I1): a saved map's track, only that map's
+     * brushes and zones, no world blocks, as the client stepped it; any other track, everything in the dimension.
+     */
+    static net.martipops.surf.core.CourseWorld world(ServerPlayer p, ResourceKey<Level> dim, int track) {
+        List<Zone> zones = ServerSurf.zones(dim);
+        int g = net.martipops.surf.core.CourseWorld.isolatedGroup(zones, track);
+        if (g != net.martipops.surf.core.CourseWorld.OPEN) return net.martipops.surf.core.CourseWorld.isolated(ServerSurf.brushes(dim).all(), zones, g);
+        return net.martipops.surf.core.CourseWorld.open(ServerSurf.brushes(dim), net.martipops.surf.LevelBlocks.of(p.level()), zones);
     }
 
     /** The last verification's result (the singleplayer self-test reads it), or null. */
@@ -538,7 +560,10 @@ public final class Runs {
         Files.write(tmp, data);
         Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
         SurfMod.LOG.info("Saved {}'s run on {} ({} frames, {} s) to {}", h.playerName(), mapName, frames.size(), h.runTime(), file);
-        p.sendSystemMessage(Component.literal("Replay saved: your best run now races you as a ghost from the start zone.").withStyle(ChatFormatting.GRAY));
+        // What a saved replay does, told once a server run (after that, each PB's finish line is enough).
+        if (replayTold.add(p.getUUID())) {
+            p.sendSystemMessage(Component.literal("Replay saved: your best run now races you as a ghost from the start zone.").withStyle(ChatFormatting.GRAY));
+        }
         Ghosts.runSaved(p.level());
     }
 
@@ -588,5 +613,6 @@ public final class Runs {
         uploads.clear();
         nextPart.clear();
         mapSha1.clear();
+        replayTold.clear();
     }
 }

@@ -99,6 +99,13 @@ public final class SurfNeoForge {
         NeoForge.EVENT_BUS.addListener((EntityJoinLevelEvent e) -> {
             if (SurfMod.refuseEntity(e.getEntity())) e.setCanceled(true);
         });
+        // The self-test's stand-in claim (Platform.refusePlacesForSelfTest), in self-test runs only: refuses players'
+        // blocks, as a claim mod does.
+        if (Platform.SELFTEST_RUN) {
+            NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.event.level.BlockEvent.EntityPlaceEvent e) -> {
+                if (Platform.refusingPlacesForSelfTest() && e.getEntity() instanceof ServerPlayer) e.setCanceled(true);
+            });
+        }
         NeoForge.EVENT_BUS.addListener((LivingFallEvent e) -> {
             if (SurfMod.noFallDamage(e.getEntity())) e.setCanceled(true);
         });
@@ -149,12 +156,52 @@ public final class SurfNeoForge {
         r.playToServer(SurfNet.ZoneEdit.TYPE, SurfNet.ZoneEdit.CODEC, (p, ctx) -> {
             if (ctx.player() instanceof ServerPlayer sp) net.martipops.surf.server.ZoneBuilder.edit(sp, p);
         });
+        r.playToClient(SurfNet.DraftDialog.TYPE, SurfNet.DraftDialog.CODEC, (p, ctx) -> SurfMod.Client.onDraftDialog(p));
+        r.playToClient(SurfNet.DraftResult.TYPE, SurfNet.DraftResult.CODEC, (p, ctx) -> SurfMod.Client.onDraftResult(p));
+        r.playToServer(SurfNet.DraftSave.TYPE, SurfNet.DraftSave.CODEC, (p, ctx) -> {
+            if (ctx.player() instanceof ServerPlayer sp) net.martipops.surf.server.DraftSaves.onPacket(sp, p);
+        });
         r.playToServer(SurfNet.Build.TYPE, SurfNet.Build.CODEC, (p, ctx) -> {
             if (ctx.player() instanceof ServerPlayer sp) net.martipops.surf.server.Builder.action(sp, p);
         });
     }
 
     private static final class NeoForgePlatform extends Platform {
+        /**
+         * As NeoForge places a block from an item: the spot as it was kept, the block set, then EntityPlaceEvent
+         * (claim mods cancel it), and a cancelled one put back as it was.
+         */
+        @Override
+        public boolean placeByPlayer(ServerPlayer p, net.minecraft.world.InteractionHand hand, net.minecraft.server.level.ServerLevel level, net.minecraft.core.BlockPos pos,
+                                     net.minecraft.world.level.block.state.BlockState state, net.minecraft.core.Direction on) {
+            int flags = net.minecraft.world.level.block.Block.UPDATE_ALL;
+            var old = level.getBlockState(pos);
+            var before = net.neoforged.neoforge.common.util.BlockSnapshot.create(level.dimension(), level, pos, flags);
+            // Set while capturing, as NeoForge's own placing does: in the chunk (the event's listeners see it), but no
+            // client, neighbour or block-change hook (mc-surf's course blocks) hears of it until it's allowed.
+            if (!quietly(level, () -> level.setBlock(pos, state, flags))) return false;
+            if (net.neoforged.neoforge.event.EventHooks.onBlockPlace(p, before, on)) {
+                // Refused: back as it was, as quietly, so nothing ever saw it.
+                quietly(level, () -> level.setBlock(pos, old, flags));
+                return false;
+            }
+            level.markAndNotifyBlock(pos, level.getChunkAt(pos), old, state, flags, net.minecraft.world.level.block.Block.UPDATE_LIMIT);
+            return true;
+        }
+
+        /** Runs a block change while the level captures snapshots (no notifying), dropping the ones it took. */
+        private static boolean quietly(net.minecraft.server.level.ServerLevel level, java.util.function.BooleanSupplier change) {
+            boolean was = level.captureBlockSnapshots;
+            int taken = level.capturedBlockSnapshots.size();
+            level.captureBlockSnapshots = true;
+            try {
+                return change.getAsBoolean();
+            } finally {
+                level.captureBlockSnapshots = was;
+                while (level.capturedBlockSnapshots.size() > taken) level.capturedBlockSnapshots.removeLast();
+            }
+        }
+
         @Override
         public void sendToServer(CustomPacketPayload payload) {
             net.neoforged.neoforge.client.network.ClientPacketDistributor.sendToServer(payload);
@@ -168,6 +215,11 @@ public final class SurfNeoForge {
         @Override
         public Path configDir() {
             return FMLPaths.CONFIGDIR.get();
+        }
+
+        @Override
+        public String modVersion() {
+            return net.neoforged.fml.ModList.get().getModContainerById(SurfMod.ID).map(c -> c.getModInfo().getVersion().toString()).orElse("");
         }
     }
 }

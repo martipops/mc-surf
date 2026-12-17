@@ -140,6 +140,18 @@ caps are stepped, a prism's cap per panel, real lips that aren't the surface und
 the only events left are in acute creases inside the bore (a V's apex, a star's spike), where the hull wedged
 between two faces meets a seam: the seam fix can't nudge off one face without going into the other.
 
+### Drawing one in the game
+
+A drawn point's Ramp tab has a Section row that opens the section screen (`SectionScreen`; its edits are
+`SectionDraft` in core, tested in `SectionDraftTest`). The corners are drawn on a grid at the point's width and
+height, each edge coloured by its inside face at the point's bank: surf, floor (standable) or wall and ceiling.
+Drag a corner, click an edge to add one, right-click to take one away; corners snap to a step in blocks. With
+Mirror on, a corner's mirror image across the middle (found by position, as in the standalone editor) moves, comes
+and goes with it. Circle, Box, Drop and V are the standalone editor's presets, corner for corner. An edit that
+breaks a section rule isn't taken and the screen says which rule; a section too squashed for the point's size is
+told at once (`SectionDraft.sizeProblem`, the server's own check). The rest (a fold at a corner joint, the budget)
+is the server's to say, after Done. Nothing is sent until Done: one change, one undo step.
+
 ## Later (not in this round)
 
 Closed end caps, a tube that changes profile along a chain (tube to half-pipe), square and rounded-box profiles,

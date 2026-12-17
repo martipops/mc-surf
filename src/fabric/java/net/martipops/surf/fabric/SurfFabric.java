@@ -40,6 +40,13 @@ public final class SurfFabric implements ModInitializer {
     @Override
     public void onInitialize() {
         Platform.install(new FabricPlatform());
+        // The self-test's stand-in claim (Platform.refusePlacesForSelfTest), in self-test runs only: refuses players'
+        // clicks on blocks, as Fabric claim mods refuse placing.
+        if (Platform.SELFTEST_RUN) {
+            net.fabricmc.fabric.api.event.player.UseBlockCallback.EVENT.register((player, level, hand, hit) ->
+                Platform.refusingPlacesForSelfTest() && player instanceof ServerPlayer ? net.minecraft.world.InteractionResult.FAIL
+                    : net.minecraft.world.InteractionResult.PASS);
+        }
         ResourceKey<Item> key = ResourceKey.create(Registries.ITEM, Identifier.fromNamespaceAndPath(SurfMod.ID, SurfMod.RAMP_TOOL_NAME));
         Item tool = Registry.register(BuiltInRegistries.ITEM, key, new RampToolItem(new Item.Properties().setId(key).stacksTo(1)));
         SurfMod.RAMP_TOOL = () -> tool;
@@ -167,6 +174,10 @@ public final class SurfFabric implements ModInitializer {
         PayloadTypeRegistry.serverboundPlay().register(SurfNet.ZoneEdit.TYPE, SurfNet.ZoneEdit.CODEC);
         ServerPlayNetworking.registerGlobalReceiver(SurfNet.ZoneQuery.TYPE, (p, ctx) -> net.martipops.surf.server.ZoneBuilder.query(ctx.player(), p));
         ServerPlayNetworking.registerGlobalReceiver(SurfNet.ZoneEdit.TYPE, (p, ctx) -> net.martipops.surf.server.ZoneBuilder.edit(ctx.player(), p));
+        PayloadTypeRegistry.clientboundPlay().register(SurfNet.DraftDialog.TYPE, SurfNet.DraftDialog.CODEC);
+        PayloadTypeRegistry.clientboundPlay().register(SurfNet.DraftResult.TYPE, SurfNet.DraftResult.CODEC);
+        PayloadTypeRegistry.serverboundPlay().register(SurfNet.DraftSave.TYPE, SurfNet.DraftSave.CODEC);
+        ServerPlayNetworking.registerGlobalReceiver(SurfNet.DraftSave.TYPE, (p, ctx) -> net.martipops.surf.server.DraftSaves.onPacket(ctx.player(), p));
         PayloadTypeRegistry.serverboundPlay().register(SurfNet.Build.TYPE, SurfNet.Build.CODEC);
         ServerPlayNetworking.registerGlobalReceiver(SurfNet.Build.TYPE, (p, ctx) -> net.martipops.surf.server.Builder.action(ctx.player(), p));
         // Handlers run on the server thread.
@@ -178,6 +189,19 @@ public final class SurfFabric implements ModInitializer {
     }
 
     private static final class FabricPlatform extends Platform {
+        /**
+         * Fabric has no place event: claim and protection mods refuse placing through UseBlockCallback, so it's asked
+         * as for a click on the spot's face, and anything but PASS (a mod took or refused the click) places nothing.
+         */
+        @Override
+        public boolean placeByPlayer(ServerPlayer p, net.minecraft.world.InteractionHand hand, net.minecraft.server.level.ServerLevel level, net.minecraft.core.BlockPos pos,
+                                     net.minecraft.world.level.block.state.BlockState state, net.minecraft.core.Direction on) {
+            var hit = new net.minecraft.world.phys.BlockHitResult(net.minecraft.world.phys.Vec3.atCenterOf(pos), on, pos, false);
+            var said = net.fabricmc.fabric.api.event.player.UseBlockCallback.EVENT.invoker().interact(p, level, hand, hit);
+            if (said != net.minecraft.world.InteractionResult.PASS) return false;
+            return super.placeByPlayer(p, hand, level, pos, state, on);
+        }
+
         @Override
         public void sendToServer(CustomPacketPayload payload) {
             net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking.send(payload);
@@ -191,6 +215,11 @@ public final class SurfFabric implements ModInitializer {
         @Override
         public Path configDir() {
             return FabricLoader.getInstance().getConfigDir();
+        }
+
+        @Override
+        public String modVersion() {
+            return FabricLoader.getInstance().getModContainer(SurfMod.ID).map(c -> c.getMetadata().getVersion().getFriendlyString()).orElse("");
         }
     }
 }

@@ -9,15 +9,22 @@ import java.util.Set;
 /**
  * A server's rules: physics values it fixes for everyone (null: the player's own), the run styles it allows, who
  * may load maps and who may build (Access; listed: ops and Roles' lists), whether surf movement works in survival,
- * whether finishes are checked, and whether admins may run the bot load test. Read from a {@code key=value} file (#
- * comments, blank values mean "players choose" or the default); the same text, with only what's set, goes to clients.
+ * whether finishes are checked, whether admins may run the bot load test, and whether a saved map with anything
+ * else inside its play volume ranks (isolatedSolids: pass, the default, or refuse; core/Eligibility). Read from a
+ * {@code key=value} file (# comments, blank values mean "players choose" or the default); the same text, with only
+ * what's set, goes to clients.
  */
 public record Rules(Double tickRate, Double surfAirAccelerate, Double bhopAirAccelerate, Double gravity, Double maxVelocity,
                     Boolean autoBhop, Set<Style> styles, Access loadMaps, Access build, boolean survival, boolean checkRuns,
-                    boolean loadTest) {
+                    boolean loadTest, Access saveDrafts, boolean refuseIsolatedSolids) {
     public static final String PRESET = "preset", TICK_RATE = "tickRate", SURF_AIR_ACCELERATE = "surfAirAccelerate",
         BHOP_AIR_ACCELERATE = "bhopAirAccelerate", GRAVITY = "gravity", MAX_VELOCITY = "maxVelocity", AUTO_BHOP = "autoBhop",
-        STYLES = "styles", LOAD_MAPS = "loadMaps", BUILD = "build", SURVIVAL = "survival", CHECK_RUNS = "checkRuns", LOAD_TEST = "loadTest";
+        STYLES = "styles", LOAD_MAPS = "loadMaps", BUILD = "build", SURVIVAL = "survival", CHECK_RUNS = "checkRuns", LOAD_TEST = "loadTest",
+        SAVE_DRAFTS = "saveDrafts", ISOLATED_SOLIDS = "isolatedSolids";
+    /** isolatedSolids' values: a saved map's run passes through what's inside (the default), or the map doesn't rank. */
+    public static final String SOLIDS_PASS = "pass", SOLIDS_REFUSE = "refuse";
+    /** Who saves what they built as map drafts when the file doesn't say: ops (a save writes files on the server). */
+    public static final Access DEFAULT_SAVE_DRAFTS = Access.OPS;
     /** The ranges a fixed value must lie in (the client settings' own). */
     public static final double MIN_TICK_RATE = 20, MAX_TICK_RATE = 1000, MAX_AIR_ACCELERATE = 100000, MAX_GRAVITY = 10000,
         MIN_MAX_VELOCITY = 100, MAX_MAX_VELOCITY = 100000;
@@ -29,13 +36,13 @@ public record Rules(Double tickRate, Double surfAirAccelerate, Double bhopAirAcc
      * (RunCheck), no load test.
      */
     public static final Rules FREE = new Rules(null, null, null, null, null, null, EnumSet.allOf(Style.class), DEFAULT_LOAD_MAPS,
-        DEFAULT_BUILD, true, true, false);
+        DEFAULT_BUILD, true, true, false, DEFAULT_SAVE_DRAFTS, false);
 
     /**
-     * When the rules file can't be read and nothing was read before: FREE, but only ops build and load maps (the
-     * server fails closed: an unreadable file must not open what the file may have shut).
+     * When the rules file can't be read and nothing was read before: FREE, but only ops build, load maps and save
+     * drafts (the server fails closed: an unreadable file must not open what the file may have shut).
      */
-    public static final Rules LOCKED = FREE.withGates(Access.OPS, Access.OPS, false);
+    public static final Rules LOCKED = FREE.withGates(Access.OPS, Access.OPS, false, Access.OPS);
 
     /** The rules to go by when the file can't be read: the ones read before stay, else LOCKED (never FREE). */
     public static Rules afterReadError(Rules current, boolean readBefore) {
@@ -51,13 +58,18 @@ public record Rules(Double tickRate, Double surfAirAccelerate, Double bhopAirAcc
     public static Rules afterProblems(Rules parsed, List<String> problems, Rules current, boolean readBefore) {
         if (problems.isEmpty()) return parsed;
         Rules gates = readBefore ? current : LOCKED;
-        return parsed.withGates(gates.loadMaps, gates.build, gates.loadTest);
+        return parsed.withGates(gates.loadMaps, gates.build, gates.loadTest, gates.saveDrafts);
     }
 
     /** These rules with other gates: who loads maps, who builds, and whether the load test may run. */
     public Rules withGates(Access loadMaps, Access build, boolean loadTest) {
+        return withGates(loadMaps, build, loadTest, saveDrafts);
+    }
+
+    /** The same, and who saves map drafts. */
+    public Rules withGates(Access loadMaps, Access build, boolean loadTest, Access saveDrafts) {
         return new Rules(tickRate, surfAirAccelerate, bhopAirAccelerate, gravity, maxVelocity, autoBhop, styles, loadMaps, build,
-            survival, checkRuns, loadTest);
+            survival, checkRuns, loadTest, saveDrafts, refuseIsolatedSolids);
     }
 
     public Rules {
@@ -128,8 +140,8 @@ public record Rules(Double tickRate, Double surfAirAccelerate, Double bhopAirAcc
         Double[] v = new Double[5];
         Boolean auto = null;
         Set<Style> styles = EnumSet.noneOf(Style.class);
-        Access loadMaps = DEFAULT_LOAD_MAPS, build = DEFAULT_BUILD;
-        boolean survival = true, checkRuns = true, loadTest = false;
+        Access loadMaps = DEFAULT_LOAD_MAPS, build = DEFAULT_BUILD, saveDrafts = DEFAULT_SAVE_DRAFTS;
+        boolean survival = true, checkRuns = true, loadTest = false, refuseSolids = false;
         int lineNo = 0;
         for (String raw : text.split("\n")) {
             lineNo++;
@@ -171,15 +183,16 @@ public record Rules(Double tickRate, Double surfAirAccelerate, Double bhopAirAcc
                         else styles.add(st);
                     }
                 }
-                case LOAD_MAPS, BUILD -> {
+                case LOAD_MAPS, BUILD, SAVE_DRAFTS -> {
                     Access a = Access.byId(low);
                     if (a == null) {
-                        // Fails closed: a typo must never open building or map loading to everyone.
+                        // Fails closed: a typo must never open building, map loading or saving to everyone.
                         problems.add("line " + lineNo + ": " + key + " is " + Access.ids() + ", not \"" + value + "\": ops only until it's fixed");
                         a = Access.OPS;
                     }
                     if (key.equals(LOAD_MAPS)) loadMaps = a;
-                    else build = a;
+                    else if (key.equals(BUILD)) build = a;
+                    else saveDrafts = a;
                 }
                 case LOAD_TEST -> {
                     Boolean b = bool(low);
@@ -196,10 +209,15 @@ public record Rules(Double tickRate, Double surfAirAccelerate, Double bhopAirAcc
                     if (b == null) problems.add("line " + lineNo + ": " + key + " is true or false, not \"" + value + "\"");
                     else checkRuns = b;
                 }
+                case ISOLATED_SOLIDS -> {
+                    if (low.equals(SOLIDS_PASS)) refuseSolids = false;
+                    else if (low.equals(SOLIDS_REFUSE)) refuseSolids = true;
+                    else problems.add("line " + lineNo + ": " + key + " is " + SOLIDS_PASS + " or " + SOLIDS_REFUSE + ", not \"" + value + "\"");
+                }
                 default -> problems.add("line " + lineNo + ": unknown setting \"" + key + "\"");
             }
         }
-        return new Rules(v[0], v[1], v[2], v[3], v[4], auto, styles, loadMaps, build, survival, checkRuns, loadTest);
+        return new Rules(v[0], v[1], v[2], v[3], v[4], auto, styles, loadMaps, build, survival, checkRuns, loadTest, saveDrafts, refuseSolids);
     }
 
     private static Double number(String value, double min, double max, String key, int lineNo, List<String> problems, Double old) {
@@ -229,6 +247,8 @@ public record Rules(Double tickRate, Double surfAirAccelerate, Double bhopAirAcc
         if (!survival) out.add(SURVIVAL + "=false");
         if (!checkRuns) out.add(CHECK_RUNS + "=false");
         if (loadTest) out.add(LOAD_TEST + "=true");
+        if (saveDrafts != DEFAULT_SAVE_DRAFTS) out.add(SAVE_DRAFTS + "=" + saveDrafts.id);
+        if (refuseIsolatedSolids) out.add(ISOLATED_SOLIDS + "=" + SOLIDS_REFUSE);
         return String.join("\n", out);
     }
 
@@ -251,8 +271,11 @@ public record Rules(Double tickRate, Double surfAirAccelerate, Double bhopAirAcc
         if (build == Access.OPS) parts.add("only ops build");
         if (build == Access.LISTED) parts.add("only listed builders build");
         if (loadTest) parts.add("load test allowed");
+        if (saveDrafts == Access.EVERYONE) parts.add("builders save map drafts");
+        if (saveDrafts == Access.LISTED) parts.add("listed map savers save map drafts");
         if (!survival) parts.add("no surf in survival");
         if (!checkRuns) parts.add("finishes not checked");
+        if (refuseIsolatedSolids) parts.add("saved maps with anything else inside don't rank");
         return parts.isEmpty() ? "no rules (players choose)" : String.join("; ", parts);
     }
 }

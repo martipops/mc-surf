@@ -16,7 +16,7 @@ import java.util.List;
  */
 public record Zone(int group, double minX, double minY, double minZ, double maxX, double maxY, double maxZ,
                    double destX, double destY, double destZ, float yaw, Kind kind, int index, List<double[]> shapes,
-                   Filter filter, int track) {
+                   Filter filter, int track, String saved) {
     /** The main track; bonus N is track N. Teleports carry MAIN. */
     public static final int MAIN = 0;
     /** Sanity limit on a track number. */
@@ -30,8 +30,12 @@ public record Zone(int group, double minX, double minY, double minZ, double maxX
     /** Who a zone acts on: everyone, or (a map trigger's filter_momentum_surface_collision) only a player standing on ground. */
     public enum Filter { ANY, STANDING }
 
-    /** Format 1 had teleports only, no kind or index; format 2 no shapes or filter; format 3 no track. */
-    private static final int FORMAT = 4;
+    /** Format 1 had teleports only, no kind or index; format 2 no shapes or filter; format 3 no track; format 4 no saved. */
+    private static final int FORMAT = 5;
+    /** saved for a zone that isn't a saved map's. */
+    public static final String NOT_SAVED = "";
+    /** Sanity limit on saved's length (a course: a map name, ~r and 12 hex digits). */
+    private static final int MAX_SAVED = 128;
     /** Sanity limits on decoded shapes: shapes per zone, planes per shape. */
     private static final int MAX_SHAPES = 1 << 12, MAX_PLANES = 1 << 10;
 
@@ -40,9 +44,20 @@ public record Zone(int group, double minX, double minY, double minZ, double maxX
      * with n·p <= d inside (a map trigger's brushes, bevels included, so a box test against them is exact). The box
      * is their bounds. Empty: the box is the zone.
      */
+    /*
+     * saved: the course of the saved map (format 2) this zone came from (name~r<revision>), or NOT_SAVED. It's in the
+     * zone itself, on disk and on the wire, so a zone restored without its map's other records (a stop part way
+     * through saving the world) still says it's a saved map's: its track is practice, never a built course's board.
+     */
     public Zone {
         shapes = List.copyOf(shapes);
         if (track < MAIN || track > MAX_TRACK) throw new IllegalArgumentException("bad track " + track);
+        if (saved == null || saved.length() > MAX_SAVED) throw new IllegalArgumentException("bad saved course");
+    }
+
+    public Zone(int group, double minX, double minY, double minZ, double maxX, double maxY, double maxZ,
+                double destX, double destY, double destZ, float yaw, Kind kind, int index, List<double[]> shapes, Filter filter, int track) {
+        this(group, minX, minY, minZ, maxX, maxY, maxZ, destX, destY, destZ, yaw, kind, index, shapes, filter, track, NOT_SAVED);
     }
 
     public Zone(int group, double minX, double minY, double minZ, double maxX, double maxY, double maxZ,
@@ -52,7 +67,38 @@ public record Zone(int group, double minX, double minY, double minZ, double maxX
 
     /** This zone on another track. */
     public Zone withTrack(int t) {
-        return new Zone(group, minX, minY, minZ, maxX, maxY, maxZ, destX, destY, destZ, yaw, kind, index, shapes, filter, t);
+        return new Zone(group, minX, minY, minZ, maxX, maxY, maxZ, destX, destY, destZ, yaw, kind, index, shapes, filter, t, saved);
+    }
+
+    /** This zone as a saved map's (its course), or as no saved map's (NOT_SAVED). */
+    public Zone withSaved(String course) {
+        return new Zone(group, minX, minY, minZ, maxX, maxY, maxZ, destX, destY, destZ, yaw, kind, index, shapes, filter, track, course);
+    }
+
+    public boolean isSaved() {
+        return !saved.isEmpty();
+    }
+
+    /**
+     * Added to a saved map's course on the zones of a track an operator changed here (/surf zone): still the map's
+     * zones (its group; never saved into a draft), but no longer its course. The track is a local edit: its runs go on
+     * this world's own board, keyed by everything here (CourseRoute: BUILT), never the map's, and aren't isolated.
+     */
+    public static final String LOCAL_EDIT = "~local";
+
+    /** Whether this is a saved map's zone on a track changed here (LOCAL_EDIT). */
+    public boolean isLocalEdit() {
+        return saved.endsWith(LOCAL_EDIT);
+    }
+
+    /** A saved map's zone as a local edit's (unchanged if it is one already, or isn't a saved map's). */
+    public Zone asLocalEdit() {
+        return !isSaved() || isLocalEdit() ? this : withSaved(saved + LOCAL_EDIT);
+    }
+
+    /** This zone in another group. */
+    public Zone withGroup(int g) {
+        return new Zone(g, minX, minY, minZ, maxX, maxY, maxZ, destX, destY, destZ, yaw, kind, index, shapes, filter, track, saved);
     }
 
     /** "Bonus N" for a bonus track, "" for the main one. */
@@ -98,7 +144,7 @@ public record Zone(int group, double minX, double minY, double minZ, double maxX
             turnedShapes.add(t);
         }
         return new Zone(group, Math.min(a.x, b.x), minY, Math.min(a.z, b.z), Math.max(a.x, b.x), maxY, Math.max(a.z, b.z),
-            to.x, to.y, to.z, yaw + q * QUARTER_TURN_DEGREES, kind, index, turnedShapes, filter, track);
+            to.x, to.y, to.z, yaw + q * QUARTER_TURN_DEGREES, kind, index, turnedShapes, filter, track, saved);
     }
 
     private static final float QUARTER_TURN_DEGREES = 90;
@@ -128,8 +174,9 @@ public record Zone(int group, double minX, double minY, double minZ, double maxX
     public V3 pushVelocity() {
         return new V3(destX, destY, destZ);
     }
-    /** A sanity limit on a decoded list. */
-    private static final int MAX_ZONES = 1 << 16;
+
+    /** The most zones a saved list holds (decode refuses more): a dimension's placements stay under it (PlacementBudget). */
+    public static final int MAX_ZONES = 1 << 16;
 
     /** The box (blocks) overlaps this zone: its bounds, and then one of its shapes if it has any. */
     public boolean touches(double x0, double y0, double z0, double x1, double y1, double z1) {
@@ -167,12 +214,47 @@ public record Zone(int group, double minX, double minY, double minZ, double maxX
                 }
                 out.writeByte(z.filter.ordinal());
                 out.writeByte(z.track);
+                out.writeUTF(z.saved);
             }
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
         return bytes.toByteArray();
     }
+
+    /**
+     * The zones in pieces of at most maxBytes encoded (each a whole encode, in order; at least one, empty for none),
+     * for packets: halved until each fits. Throws if one zone alone doesn't (see fits).
+     */
+    public static List<byte[]> encodeChunks(List<Zone> zones, int maxBytes) {
+        List<byte[]> out = new ArrayList<>();
+        encodeInto(zones, maxBytes, out);
+        return out;
+    }
+
+    private static void encodeInto(List<Zone> zones, int maxBytes, List<byte[]> out) {
+        byte[] all = encode(zones);
+        if (all.length <= maxBytes) {
+            out.add(all);
+            return;
+        }
+        if (zones.size() <= 1) throw new IllegalArgumentException("a zone of " + all.length + " bytes, more than a packet's " + maxBytes);
+        int half = zones.size() / 2;
+        encodeInto(zones.subList(0, half), maxBytes, out);
+        encodeInto(zones.subList(half, zones.size()), maxBytes, out);
+    }
+
+    /** Whether this zone alone encodes within maxBytes (it can go in a packet: encodeChunks). */
+    public boolean fits(int maxBytes) {
+        return encode(List.of(this)).length <= maxBytes;
+    }
+
+    /** Whether encoded zones are from a build that tags saved maps' zones (format 5 on): older ones never had any. */
+    public static boolean tagsSaved(byte[] data) {
+        return data.length >= Integer.BYTES && java.nio.ByteBuffer.wrap(data).getInt() >= FORMAT_SAVED_TAG;
+    }
+
+    private static final int FORMAT_SAVED_TAG = 5;
 
     public static List<Zone> decode(byte[] data) throws IOException {
         try (DataInputStream in = new DataInputStream(new ByteArrayInputStream(data))) {
@@ -217,7 +299,12 @@ public record Zone(int group, double minX, double minY, double minZ, double maxX
                     track = in.readByte();
                     if (track < MAIN || track > MAX_TRACK) throw new IOException("bad zone track " + track);
                 }
-                out.add(new Zone(g, v[0], v[1], v[2], v[3], v[4], v[5], v[6], v[7], v[8], yaw, kind, index, shapes, filter, track));
+                String saved = NOT_SAVED;
+                if (format >= 5) {
+                    saved = in.readUTF();
+                    if (saved.length() > MAX_SAVED) throw new IOException("bad saved course");
+                }
+                out.add(new Zone(g, v[0], v[1], v[2], v[3], v[4], v[5], v[6], v[7], v[8], yaw, kind, index, shapes, filter, track, saved));
             }
             return out;
         }

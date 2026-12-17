@@ -56,6 +56,8 @@ public final class SurfFabricClient implements ClientModInitializer {
         on(SurfNet.NodeInfo.TYPE, SurfMod.Client::onNodeInfo);
         on(SurfNet.BuildView.TYPE, SurfMod.Client::onBuildView);
         on(SurfNet.ZoneInfo.TYPE, SurfMod.Client::onZoneInfo);
+        on(SurfNet.DraftDialog.TYPE, SurfMod.Client::onDraftDialog);
+        on(SurfNet.DraftResult.TYPE, SurfMod.Client::onDraftResult);
     }
 
     /** The server's protocol, from its hello while configuring (null until then, and on a server without one). */

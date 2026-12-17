@@ -56,7 +56,7 @@ natives/
 /replays/
 /maps/momentum/
 
-### mc-surf: textures pulled from the user's maps and games (private use only, never committed or bundled)
+### mc-surf: textures pulled from your own maps and games (private use only, never committed or bundled)
 *.vtf
 *.vpk
 /texture-cache/

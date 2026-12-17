@@ -28,10 +28,17 @@ export SURF_PORT="$PORT"
 PORT_264=25588
 # The 26.3 dev server's port (selftest-mp-26.3).
 PORT_263=25589
+# Optional memory scopes for the multiplayer modes' dev server and test client, each its own, so one can't starve
+# the other: a command prefix such as SURF_SERVER_SCOPE="systemd-run --user --scope -q -p MemoryMax=4G" and
+# SURF_CLIENT_SCOPE="systemd-run --user --scope -q -p MemoryMax=3G". Unset: no prefix.
+read -r -a SERVER_SCOPE <<< "${SURF_SERVER_SCOPE:-}"
+read -r -a CLIENT_SCOPE <<< "${SURF_CLIENT_SCOPE:-}"
 # Seconds a dev server gets to come up.
 SERVER_WAIT=180
 # The self-test quits by itself; this is the backstop if the game hangs.
 SELFTEST_TIMEOUT=600
+# mpcheck's watcher: seconds on top of that (it starts 40 s before the surfer and waits 20 s after they leave).
+WATCHER_EXTRA=120
 # The load test runs the self-test and then two 30 s bot tests: its backstop; the mean tick time each must stay under
 # (ms: 50 is the whole of a 20 Hz tick).
 LOADTEST_TIMEOUT=900
@@ -47,7 +54,7 @@ export SURF_BUNDLE_MAPS="${SURF_BUNDLE_MAPS-1}"
 DEFAULT_SELFTEST_MAP=surf_beginner
 [ -f "maps/$DEFAULT_SELFTEST_MAP.bsp" ] || DEFAULT_SELFTEST_MAP=
 export SURF_SELFTEST_MAP="${SURF_SELFTEST_MAP-$DEFAULT_SELFTEST_MAP}"
-SELFTEST_PASS="RESULT surf PASS, bhop PASS, tool PASS, timer PASS, spline PASS, replay PASS, practice PASS, styles PASS, gen PASS, blocks PASS, panel PASS, zones PASS, scaffold PASS, cost PASS, api PASS, keys PASS, bonus PASS, push PASS, check PASS, history PASS, viewer PASS, pause PASS, checkpoints PASS, defaults PASS, rampbug PASS, pipes PASS, buildpause PASS, scenarios PASS"
+SELFTEST_PASS="RESULT surf PASS, bhop PASS, tool PASS, timer PASS, spline PASS, replay PASS, practice PASS, styles PASS, gen PASS, blocks PASS, panel PASS, zones PASS, scaffold PASS, cost PASS, api PASS, keys PASS, bonus PASS, push PASS, check PASS, history PASS, viewer PASS, pause PASS, checkpoints PASS, defaults PASS, rampbug PASS, pipes PASS, buildpause PASS, scenarios PASS, drafts PASS, signs PASS, claims PASS"
 [ -n "$SURF_SELFTEST_MAP" ] && SELFTEST_PASS="$SELFTEST_PASS, maps PASS"
 mkdir -p "$LOGS"
 
@@ -58,7 +65,32 @@ test_world() {
   mkdir -p "$1/saves"
   cp -r run/client/saves/surf "$1/saves/surf"
   rm -f "$1"/saves/surf/mcsurf/*.graph.json "$1"/saves/surf/mcsurf/*.brushes "$1"/saves/surf/mcsurf/*.zones \
-    "$1"/saves/surf/mcsurf/*.placements "$1"/saves/surf/mcsurf/*.loaded
+    "$1"/saves/surf/mcsurf/*.placements "$1"/saves/surf/mcsurf/*.loaded "$1"/saves/surf/mcsurf/*.course
+}
+
+# The dev server's self-test world: a fresh copy of the same world, as $SERVER_TEST_WORLD under run/server, each run.
+# The world people play on the dev server (run/server/world) is left alone. A world kept from run to run drifted:
+# the player's spot moved on each run, and creepers (the server is on easy) blew holes in the ground the legs ride
+# over. A dev server already running here would be joined instead, so the self-test refuses until it's stopped.
+SERVER_TEST_WORLD=selftest-world
+server_test_world() {
+  if [ -n "$(server_pid)" ]; then
+    echo "this folder's dev server is running: scripts/play.sh stop first (the self-test needs its own fresh world)" >&2
+    exit 1
+  fi
+  local w="run/server/$SERVER_TEST_WORLD"
+  rm -rf "$w"
+  mkdir -p run/server
+  # A new worktree's server folder has no ops: the self-test's commands are refused and count as chat spam (kicked).
+  # Seed the dev players then; a folder with SurfDev already an op keeps its own list.
+  grep -qs SurfDev run/server/ops.json || dev_ops run/server
+  cp -r run/client/saves/surf "$w"
+  rm -f "$w"/session.lock "$w"/mcsurf/*.graph.json "$w"/mcsurf/*.brushes "$w"/mcsurf/*.zones "$w"/mcsurf/*.placements \
+    "$w"/mcsurf/*.loaded "$w"/mcsurf/*.course
+  export SURF_SERVER_WORLD="$SERVER_TEST_WORLD"
+  # A self-test's server: its test-only commands (/surf selftest refuseplace) and self-test hooks
+  # (server/SelfTestHooks) exist only on it, never on one people play on.
+  export SURF_SELFTEST_SERVER=true
 }
 
 # More maps for a self-test in game folder $1 (SURF_SELFTEST_EXTRA: private .bsp paths, space-separated; with
@@ -79,6 +111,7 @@ extra_maps() {
 # A dev server folder $1 on port $2, made fresh: the test world as its world (cleaned as test_world does), offline,
 # creative, and the dev players as ops (the self-test runs game-master commands).
 fresh_server() {
+  export SURF_SELFTEST_SERVER=true # a self-test's server (see server_test_world)
   rm -rf "$1/world" "$1/mcsurf"
   mkdir -p "$1"
   test_world "$1/tmp"
@@ -88,9 +121,16 @@ fresh_server() {
   echo "eula=true" > "$1/eula.txt"
   printf '%s\n' "server-port=$2" "online-mode=false" "enforce-secure-profile=false" "gamemode=creative" \
     "spawn-protection=0" "level-name=world" "motd=mc-surf dev server" > "$1/server.properties"
-  # Offline-mode UUIDs: a name's is fixed (UUID v3 of "OfflinePlayer:<name>").
+  dev_ops "$1"
+}
+
+# The dev players as the only ops of server folder $1. Offline-mode UUIDs: a name's is fixed (UUID v3 of
+# "OfflinePlayer:<name>"). SurfWatch is mpcheck's watcher, which follows the surfer with /execute ... tp: without op
+# it never got near them (and saw them only by chance).
+dev_ops() {
   printf '%s\n' '[{"uuid": "2200cafb-ca84-3427-b585-2ddd718f0c71", "name": "SurfDev", "level": 4, "bypassesPlayerLimit": false},' \
-    ' {"uuid": "217bf74e-82bf-3a95-b227-324dea5274a9", "name": "Surfer", "level": 4, "bypassesPlayerLimit": false}]' > "$1/ops.json"
+    ' {"uuid": "217bf74e-82bf-3a95-b227-324dea5274a9", "name": "Surfer", "level": 4, "bypassesPlayerLimit": false},' \
+    ' {"uuid": "870db711-cd0d-3afc-a304-77740bc44720", "name": "SurfWatch", "level": 4, "bypassesPlayerLimit": false}]' > "$1/ops.json"
 }
 
 # The java pid running in game folder $1 (this repo's), if any.
@@ -121,7 +161,7 @@ start_server() {
   fi
   echo "starting dev server on $PORT (log $LOGS/server.log)"
   : > "$LOGS/server.log"
-  nohup ./gradlew "$NODE:runServer" --console=plain >> "$LOGS/server.log" 2>&1 < /dev/null &
+  nohup "${SERVER_SCOPE[@]}" ./gradlew "$NODE:runServer" --console=plain >> "$LOGS/server.log" 2>&1 < /dev/null &
   for _ in $(seq 1 "$SERVER_WAIT"); do
     if grep -q "Done (" "$LOGS/server.log" 2>/dev/null && ss -ltn | grep -q ":$PORT "; then
       echo "dev server up"
@@ -187,8 +227,9 @@ case "${1:-sp}" in
   mp2) exec ./gradlew "$NODE:runClient2" --console=plain ;;
   server) start_server ;;
   selftest)
+    server_test_world
     start_server
-    timeout "$SELFTEST_TIMEOUT" ./gradlew "$NODE:runSelftest" --console=plain > "$LOGS/selftest.log" 2>&1 < /dev/null || true
+    timeout "$SELFTEST_TIMEOUT" "${CLIENT_SCOPE[@]}" ./gradlew "$NODE:runSelftest" --console=plain > "$LOGS/selftest.log" 2>&1 < /dev/null || true
     grep "SELFTEST" "$LOGS/selftest.log" || { echo "no SELFTEST lines: see $LOGS/selftest.log" >&2; exit 1; }
     grep -q "$SELFTEST_PASS" "$LOGS/selftest.log"
     ;;
@@ -229,14 +270,14 @@ case "${1:-sp}" in
     echo "loadTest=true" > "$dir/mcsurf/rules.properties"
     echo "starting the 26.3 dev server on $PORT_263 (log $LOGS/server-loadtest.log)"
     # SURF_LOADTEST_FAIL: the leg's last two starts fail at their last bot, 23 after its join and 24 inside it.
-    SURF_PERF=true SURF_LOADTEST_FAIL=23=after,24=join nohup ./gradlew ":26.3-fabric:runServer" --console=plain > "$LOGS/server-loadtest.log" 2>&1 < /dev/null &
+    SURF_PERF=true SURF_LOADTEST_FAIL=23=after,24=join nohup "${SERVER_SCOPE[@]}" ./gradlew ":26.3-fabric:runServer" --console=plain > "$LOGS/server-loadtest.log" 2>&1 < /dev/null &
     up=
     for _ in $(seq 1 "$SERVER_WAIT"); do
       if grep -q "Done (" "$LOGS/server-loadtest.log" 2>/dev/null && ss -ltn | grep -q ":$PORT_263 "; then up=1; break; fi
       sleep 1
     done
     if [ -n "$up" ]; then
-      SURF_PORT="$PORT_263" SURF_SELFTEST_LOADTEST=true timeout "$LOADTEST_TIMEOUT" ./gradlew ":26.3-fabric:runSelftest" --console=plain \
+      SURF_PORT="$PORT_263" SURF_SELFTEST_LOADTEST=true timeout "$LOADTEST_TIMEOUT" "${CLIENT_SCOPE[@]}" ./gradlew ":26.3-fabric:runSelftest" --console=plain \
         > "$LOGS/loadtest.log" 2>&1 < /dev/null || true
     else
       echo "the 26.3 dev server didn't come up: see $LOGS/server-loadtest.log" >&2
@@ -277,14 +318,14 @@ case "${1:-sp}" in
     if [ -n "$(folder_pid "$dir")" ]; then echo "a $ver dev server is already running in $dir" >&2; exit 1; fi
     fresh_server "$dir" "$port"
     echo "starting the $ver dev server on $port (log $LOGS/server-$ver.log)"
-    nohup ./gradlew ":$ver-fabric:runServer" --console=plain > "$LOGS/server-$ver.log" 2>&1 < /dev/null &
+    SURF_SELFTEST_SERVER=true nohup "${SERVER_SCOPE[@]}" ./gradlew ":$ver-fabric:runServer" --console=plain > "$LOGS/server-$ver.log" 2>&1 < /dev/null &
     up=
     for _ in $(seq 1 "$SERVER_WAIT"); do
       if grep -q "Done (" "$LOGS/server-$ver.log" 2>/dev/null && ss -ltn | grep -q ":$port "; then up=1; break; fi
       sleep 1
     done
     if [ -n "$up" ]; then
-      SURF_PORT="$port" timeout "$SELFTEST_TIMEOUT" ./gradlew ":$ver-fabric:runSelftest" --console=plain \
+      SURF_PORT="$port" timeout "$SELFTEST_TIMEOUT" "${CLIENT_SCOPE[@]}" ./gradlew ":$ver-fabric:runSelftest" --console=plain \
         > "$LOGS/selftest-mp-$ver.log" 2>&1 < /dev/null || true
     else
       echo "the $ver dev server didn't come up: see $LOGS/server-$ver.log" >&2
@@ -359,16 +400,18 @@ case "${1:-sp}" in
   selftest-persist)
     # Generated ramps survive a restart: build them on the dev server, stop it cleanly, start it again, then check
     # they came back the same (the client's fingerprint, and the saved graph file unchanged) and surf one.
-    graph=run/server/world/mcsurf/minecraft_overworld.graph.json
+    # One fresh world for both halves: the second must find what the first left in it.
+    server_test_world
+    graph="run/server/$SERVER_TEST_WORLD/mcsurf/minecraft_overworld.graph.json"
     start_server
-    SURF_SELFTEST_PERSIST=build SURF_SELFTEST_MAP= timeout "$SELFTEST_TIMEOUT" ./gradlew "$NODE:runSelftest" --console=plain \
+    SURF_SELFTEST_PERSIST=build SURF_SELFTEST_MAP= timeout "$SELFTEST_TIMEOUT" "${CLIENT_SCOPE[@]}" ./gradlew "$NODE:runSelftest" --console=plain \
       > "$LOGS/selftest-persist-build.log" 2>&1 < /dev/null || true
     grep "SELFTEST" "$LOGS/selftest-persist-build.log" | cut -c1-240
     "$0" stop
     before="$(sha1sum < "$graph")"
     start_server
     grep "Generator graph" "$LOGS/server.log" | cut -c1-200
-    SURF_SELFTEST_PERSIST=check SURF_SELFTEST_MAP= timeout "$SELFTEST_TIMEOUT" ./gradlew "$NODE:runSelftest" --console=plain \
+    SURF_SELFTEST_PERSIST=check SURF_SELFTEST_MAP= timeout "$SELFTEST_TIMEOUT" "${CLIENT_SCOPE[@]}" ./gradlew "$NODE:runSelftest" --console=plain \
       > "$LOGS/selftest-persist-check.log" 2>&1 < /dev/null || true
     grep "SELFTEST" "$LOGS/selftest-persist-check.log" | cut -c1-240
     "$0" stop
@@ -382,13 +425,28 @@ case "${1:-sp}" in
     # Boards that can't be saved, across a restart (ScenarioTest.boards): runs on a course whose board can't be
     # written, then can't be read, are refused (no rank, no announced place) and keep no run; after the server stops
     # cleanly and starts again, none of it is there. The server's "SELFTEST kept" lines come back in the chat log.
+    # The example datapack as it is now (the world keeps the copy it was made with): its finish line must say "not
+    # ranked" for these refused runs, never the last finish's rank. This folder's dev server stops first (it's
+    # restarted below anyway): a running one keeps the datapack it loaded. Then the fresh test world gets it.
+    "$0" stop
+    server_test_world
+    rm -rf "run/server/$SERVER_TEST_WORLD/datapacks"
+    mkdir -p "run/server/$SERVER_TEST_WORLD/datapacks"
+    cp -r testdata/datapacks/. "run/server/$SERVER_TEST_WORLD/datapacks/"
     start_server
-    SURF_SELFTEST_BOARDS=build SURF_SELFTEST_MAP= timeout "$SELFTEST_TIMEOUT" ./gradlew "$NODE:runSelftest" --console=plain \
+    SURF_SELFTEST_BOARDS=build SURF_SELFTEST_MAP= timeout "$SELFTEST_TIMEOUT" "${CLIENT_SCOPE[@]}" ./gradlew "$NODE:runSelftest" --console=plain \
       > "$LOGS/selftest-boards-build.log" 2>&1 < /dev/null || true
-    grep "SELFTEST\|finished in" "$LOGS/selftest-boards-build.log" | cut -c1-240
+    grep "SELFTEST\|finished in\|Example datapack" "$LOGS/selftest-boards-build.log" | cut -c1-240
+    if grep -q "Example datapack: .*, rank " "$LOGS/selftest-boards-build.log"; then
+      echo "SELFTEST boards: the example datapack showed a rank for a refused finish (WRONG)"
+    elif grep -q "Example datapack: .*not ranked" "$LOGS/selftest-boards-build.log"; then
+      echo "SELFTEST boards: the example datapack said not ranked for the refused finishes (ok)"
+    else
+      echo "SELFTEST boards: no example datapack line (WRONG: is the datapack on the server?)"
+    fi
     "$0" stop
     start_server
-    SURF_SELFTEST_BOARDS=check SURF_SELFTEST_MAP= timeout "$SELFTEST_TIMEOUT" ./gradlew "$NODE:runSelftest" --console=plain \
+    SURF_SELFTEST_BOARDS=check SURF_SELFTEST_MAP= timeout "$SELFTEST_TIMEOUT" "${CLIENT_SCOPE[@]}" ./gradlew "$NODE:runSelftest" --console=plain \
       > "$LOGS/selftest-boards-check.log" 2>&1 < /dev/null || true
     grep "SELFTEST" "$LOGS/selftest-boards-check.log" | cut -c1-240
     "$0" stop
@@ -402,8 +460,15 @@ case "${1:-sp}" in
     [ "$refused" = 2 ] && [ "$ranked" = 0 ] && [ "$nones" = 3 ] && [ "$kept" = 0 ]
     ;;
   mpcheck)
+    export SURF_SELFTEST_SERVER=true # a self-test's server (see server_test_world), if this starts it
+    # The watcher must be an op (read when the server starts): a dev server made before it was gets the dev ops.
+    if ! grep -qs SurfWatch run/server/ops.json && [ -z "$(server_pid)" ]; then
+      mkdir -p run/server
+      dev_ops run/server
+    fi
     start_server
-    timeout "$SELFTEST_TIMEOUT" ./gradlew "$NODE:runWatcher" --console=plain > "$LOGS/watcher.log" 2>&1 < /dev/null &
+    # The watcher stays until the surfer has left: its own start before theirs, and the wait after, on top.
+    timeout "$((SELFTEST_TIMEOUT + WATCHER_EXTRA))" ./gradlew "$NODE:runWatcher" --console=plain > "$LOGS/watcher.log" 2>&1 < /dev/null &
     watcher=$!
     sleep 40
     timeout "$SELFTEST_TIMEOUT" ./gradlew "$NODE:runSelftest" --console=plain > "$LOGS/selftest.log" 2>&1 < /dev/null || true

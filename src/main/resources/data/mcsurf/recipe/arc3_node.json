@@ -1,0 +1,8 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "building",
+  "ingredients": ["mcsurf:line_node", "minecraft:gold_ingot"],
+  "result": {
+    "id": "mcsurf:arc3_node"
+  }
+}

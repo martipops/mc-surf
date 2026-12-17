@@ -31,11 +31,14 @@ import net.minecraft.world.phys.Vec3;
  */
 public final class BuildView {
     /** One point as build view knows it. */
-    /** A point as build view knows it: its joint too, so ridges here bend as the server builds them. */
-    public record Point(long id, V3 at, int color, Node.Joint joint) {}
+    /** A point as build view knows it: its joint and kind too, so ridges here bend as the server builds them. */
+    public record Point(long id, V3 at, int color, Node.Joint joint, Node.Kind kind) {}
 
-    /** One link as build view draws it: its ends, curve and bend, and its ridge sampled along it. */
-    public record Segment(long from, long to, Node.Kind curve, double bend, int pieces, List<V3> ridge) {
+    /**
+     * One link as build view draws it: its ends, curve and bend (Node.AUTO: auto), whether they're its own or its
+     * first point's, and its ridge sampled along it.
+     */
+    public record Segment(long from, long to, Node.Kind curve, double bend, int pieces, boolean own, List<V3> ridge) {
         /** Where the bend handle sits: the ridge's middle. */
         public V3 handle() {
             return ridge.get(ridge.size() / 2);
@@ -75,7 +78,8 @@ public final class BuildView {
             } catch (IllegalArgumentException e) {
                 joint = Node.Joint.CORNER;
             }
-            Point p = new Point(v.ids()[i], at, v.colors()[i], joint);
+            int k = v.kinds()[i];
+            Point p = new Point(v.ids()[i], at, v.colors()[i], joint, k >= 0 && k < Node.Kind.values().length ? Node.Kind.values()[k] : Node.Kind.LINE);
             ps.add(p);
             map.put(p.id(), p);
         }
@@ -90,13 +94,15 @@ public final class BuildView {
         for (int i = 0; i + 1 < links.length && i / 2 < v.curves().length; i += 2) {
             int c = v.curves()[i / 2];
             segs.add(new Segment(links[i], links[i + 1], c >= 0 && c < kinds.length ? kinds[c] : Node.Kind.LINE, v.bends()[i / 2], v.pieces()[i / 2],
-                List.of()));
+                i / 2 < v.own().length && v.own()[i / 2], List.of()));
         }
         // While dragging, the handle's own bend stays as the drag has it (the server's answer may lag behind).
         if (dragging >= 0 && dragging < segs.size() && dragging < segments.size()) {
             Segment d = segments.get(dragging);
             Segment now = segs.get(dragging);
-            if (now.from() == d.from() && now.to() == d.to()) segs.set(dragging, new Segment(d.from(), d.to(), Node.Kind.ARC, d.bend(), d.pieces(), List.of()));
+            if (now.from() == d.from() && now.to() == d.to()) {
+                segs.set(dragging, new Segment(d.from(), d.to(), Node.Kind.ARC, d.bend(), d.pieces(), true, List.of()));
+            }
             else dragging = -1;
         } else {
             dragging = -1;
@@ -107,13 +113,19 @@ public final class BuildView {
     /** The segments with their ridges sampled, through the same curve code the server builds ramps with. */
     private static List<Segment> withRidges(List<Segment> segs) {
         Graph g = new Graph();
-        for (Point p : points) g.put(Node.at(p.id(), p.at(), Node.Kind.LINE).withJoint(p.joint()));
+        for (Point p : points) g.put(Node.at(p.id(), p.at(), p.kind()).withJoint(p.joint()));
+        // A link that follows its first point takes that point's curve (its kind is the point's); its own segment
+        // is its own. So a 3-point arc point bends the links that follow their points, as on the server.
+        for (Segment s : segs) {
+            Node from = g.node(s.from());
+            if (!s.own() && from != null) g.put(from.withCurvature(bend(s.bend())).withSegments(s.pieces()));
+        }
         List<Graph.Link> made = new ArrayList<>(segs.size());
         for (Segment s : segs) {
             Graph.Link l = new Graph.Link(s.from(), s.to());
             try {
                 g.link(s.from(), s.to());
-                g.setSegment(l, new Graph.Segment(s.curve(), Math.max(-Node.MAX_CURVATURE, Math.min(Node.MAX_CURVATURE, s.bend())), s.pieces()));
+                if (s.own()) g.setSegment(l, new Graph.Segment(s.curve(), bend(s.bend()), s.pieces()));
                 made.add(l);
             } catch (IllegalArgumentException | IllegalStateException e) {
                 made.add(null);
@@ -125,9 +137,14 @@ public final class BuildView {
             Graph.Link l = made.get(i);
             List<V3> ridge = l == null ? List.of(g.node(s.from()) == null ? V3.ZERO : g.node(s.from()).at(), g.node(s.to()) == null ? V3.ZERO : g.node(s.to()).at())
                 : Generator.ridge(g, l, RIDGE_SAMPLES);
-            out.add(new Segment(s.from(), s.to(), s.curve(), s.bend(), s.pieces(), List.copyOf(ridge)));
+            out.add(new Segment(s.from(), s.to(), s.curve(), s.bend(), s.pieces(), s.own(), List.copyOf(ridge)));
         }
         return List.copyOf(out);
+    }
+
+    /** A bend as sent (a float), within the limits; AUTO stays AUTO. */
+    private static double bend(double b) {
+        return Node.auto(b) ? Node.AUTO : Math.max(-Node.MAX_CURVATURE, Math.min(Node.MAX_CURVATURE, b));
     }
 
     /** The links as build view draws them. */
@@ -244,7 +261,7 @@ public final class BuildView {
         double bend = Generator.bendThrough(a.at(), b.at(), target);
         // The drawn curve follows at once; the server hears every few ticks and on letting go.
         List<Segment> segs = new ArrayList<>(segments);
-        segs.set(dragging, new Segment(s.from(), s.to(), Node.Kind.ARC, bend, s.pieces(), List.of()));
+        segs.set(dragging, new Segment(s.from(), s.to(), Node.Kind.ARC, bend, s.pieces(), true, List.of()));
         segments = withRidges(segs);
         sinceSend++;
         boolean changed = Double.isNaN(sentBend) || Math.abs(bend - sentBend) >= DRAG_MIN_CHANGE;

@@ -23,6 +23,8 @@ public final class BrushSet {
     private static final int CELL = 16;
     /** A brush spanning more cells than this per axis goes on the "big" list instead of the grid. */
     private static final int MAX_CELLS_PER_AXIS = 64;
+    /** The most brushes a saved set holds (decode refuses more): a dimension's placements stay under it (PlacementBudget). */
+    public static final int MAX_BRUSHES = 1_000_000;
     /** 2 adds each side's colour (a flag byte, then one int per side if set); 1 still reads. */
     /** 4: as 3, then per brush whether it is solid (a func_illusionary isn't). Older formats read as all solid. */
     private static final int FORMAT = 4;
@@ -227,7 +229,7 @@ public final class BrushSet {
             for (int i = 0; i < count; i++) names[i] = in.readUTF();
         }
         int n = in.readInt();
-        if (n < 0 || n > 1_000_000) throw new IOException("bad brush count " + n);
+        if (n < 0 || n > MAX_BRUSHES) throw new IOException("bad brush count " + n);
         List<Brush> out = new ArrayList<>(n);
         for (int i = 0; i < n; i++) {
             long id = in.readLong();

@@ -22,6 +22,14 @@ public final class CourseNames {
 
     private CourseNames() {}
 
+    /**
+     * A saved map's course: its name, then its revision's short key (MapRevision), so another revision of the map is
+     * another board (plan B1). Placement never enters it.
+     */
+    public static String saved(String name, String revision) {
+        return name + REVISION_MARK + MapRevision.shortKey(revision);
+    }
+
     /** The built course of a dimension (its name made safe: built-<namespace>_<path>) at a revision. */
     public static String built(String dimension, String revision) {
         return dimension + REVISION_MARK + revision;

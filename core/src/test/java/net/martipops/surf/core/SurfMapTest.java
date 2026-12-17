@@ -100,7 +100,7 @@ class SurfMapTest {
         e = assertThrows(IllegalArgumentException.class,
             () -> SurfMap.parse("{\"spawn\": {\"at\": [0,0,0]}, \"zones\": [{\"kind\": \"lava\", \"box\": [0,0,0,1,1,1], \"to\": [0,0,0]}]}"));
         assertTrue(e.getMessage().contains("zones[0].kind"), e.getMessage());
-        e = assertThrows(IllegalArgumentException.class, () -> SurfMap.parse("{\"format\": 2, \"spawn\": {\"at\": [0,0,0]}}"));
+        e = assertThrows(IllegalArgumentException.class, () -> SurfMap.parse("{\"format\": 3, \"spawn\": {\"at\": [0,0,0]}}"));
         assertTrue(e.getMessage().contains("newer"), e.getMessage());
         assertThrows(IllegalArgumentException.class, () -> SurfMap.parse("{\"brushes\": []}"), "a spawn is needed");
         assertThrows(IllegalArgumentException.class,

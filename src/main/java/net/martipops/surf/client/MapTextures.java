@@ -37,6 +37,8 @@ final class MapTextures {
 
     private static TextureLibrary library;
     private static boolean libraryTried;
+    /** A system property: true reads no CS:S install or map pakfile (recordings for the public, scripts/media.sh). */
+    static final String NO_GAME_TEXTURES = "mcsurf.textures.none";
     private static CompletableFuture<Map<String, Decoded>> pending;
     private static final Map<String, Identifier> ready = new HashMap<>();
     /** Each loaded material's blend, and the alpha its faces are drawn with (glass with no alpha in its image). */
@@ -127,6 +129,10 @@ final class MapTextures {
     private static synchronized TextureLibrary library() {
         if (libraryTried) return library;
         libraryTried = true;
+        if (Boolean.getBoolean(NO_GAME_TEXTURES)) {
+            SurfMod.LOG.info("Map textures: off ({})", NO_GAME_TEXTURES);
+            return null;
+        }
         Path css = null;
         List<Path> roots = new ArrayList<>();
         String home = System.getProperty("user.home");

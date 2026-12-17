@@ -4,6 +4,7 @@ import java.util.Collection;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.function.IntFunction;
 
 /**
  * The server's own view of one player's run, to check a finish the client reports (movement is client-owned, so
@@ -98,8 +99,23 @@ public final class RunCheck {
         return new double[] {x - h, y - MARGIN, z - h, x + h, y + HULL_HEIGHT + MARGIN, z + h};
     }
 
-    /** One server tick: the time (seconds, any origin) and the player's feet. */
-    public void observe(List<Zone> zones, double now, double x, double y, double z) {
+    /**
+     * The zones this run sees: while in its track's start or running, timed(track) (the track's CourseWorld's
+     * timedZones: on a saved map's track its placement's own, and nothing else inside its play volume); otherwise
+     * all of them, so any start is found. The client's timer does the same.
+     */
+    public List<Zone> zones(List<Zone> all, IntFunction<List<Zone>> timed) {
+        return inStart || running ? timed.apply(track) : all;
+    }
+
+    /** One server tick, every zone seen as it is (no saved map's run isolated): the time (seconds, any origin) and the player's feet. */
+    public void observe(List<Zone> all, double now, double x, double y, double z) {
+        observe(all, t -> all, now, x, y, z);
+    }
+
+    /** One server tick: the time (seconds, any origin) and the player's feet; timed: as zones(all, timed). */
+    public void observe(List<Zone> all, IntFunction<List<Zone>> timed, double now, double x, double y, double z) {
+        List<Zone> zones = zones(all, timed);
         double[] b = box(x, y, z);
         double[] swept = b;
         // What kind of move: none yet, an ordinary one (swept, counted for speed), a teleport, or a jump nothing explains.
@@ -123,7 +139,7 @@ public final class RunCheck {
         prevY = y;
         prevZ = z;
         prevNow = now;
-        Tracks.Touch here = Tracks.touch(zones, track, b[0], b[1], b[2], b[3], b[4], b[5]);
+        Tracks.Touch here = Tracks.touch(zones, all, track, b[0], b[1], b[2], b[3], b[4], b[5]);
         if (here.start() != Tracks.NONE && here.start() != track) track = here.start();
         if (here.start() == track) {
             inStart = true;
@@ -152,7 +168,7 @@ public final class RunCheck {
             while (!window.isEmpty() && window.peekFirst()[0] <= now - WINDOW) windowPath -= window.removeFirst()[1];
             peakSpeed = Math.max(peakSpeed, windowPath / WINDOW);
         }
-        Tracks.Touch t = Tracks.touch(zones, track, swept[0], swept[1], swept[2], swept[3], swept[4], swept[5]);
+        Tracks.Touch t = Tracks.touch(zones, all, track, swept[0], swept[1], swept[2], swept[3], swept[4], swept[5]);
         checkpoints.addAll(t.checkpoints());
         if (t.end() && Double.isNaN(endSeen)) {
             endSeen = now;
@@ -200,6 +216,11 @@ public final class RunCheck {
     /** When the start was last left (the clock observe was given), or NaN (not since the last reset). */
     public double leftStart() {
         return leftStart;
+    }
+
+    /** The track the run is on (main or a bonus). */
+    public int track() {
+        return track;
     }
 
     /** Whether the run's real time is known (no hitch since the start was left). */

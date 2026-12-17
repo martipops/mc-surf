@@ -15,7 +15,7 @@ import java.util.UUID;
  */
 public final class Roles {
     public enum Role {
-        BUILDER("builder"), MAP_LOADER("maploader");
+        BUILDER("builder"), MAP_LOADER("maploader"), MAP_SAVER("mapsaver"), PUBLISHER("publisher");
 
         public final String id;
 
@@ -30,8 +30,10 @@ public final class Roles {
     }
 
     private static final String HEADER = """
-        # mc-surf roles: who builds (build=listed in rules.properties) and who loads maps (loadMaps=listed), besides ops.
-        # One a line: builder <uuid> <name>, or maploader <uuid> <name>. /surf role add|remove|list changes this file.
+        # mc-surf roles: who builds (build=listed in rules.properties), who loads maps (loadMaps=listed), who saves
+        # map drafts (saveDrafts=listed) and who publishes drafts into the maps folder (publisher), besides ops.
+        # One a line: builder, maploader, mapsaver or publisher, then <uuid> <name>. /surf role add|remove|list changes
+        # this file.
         """;
 
     private final Map<Role, Map<UUID, String>> lists = new EnumMap<>(Role.class);

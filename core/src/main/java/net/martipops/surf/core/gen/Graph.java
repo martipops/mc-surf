@@ -30,7 +30,7 @@ public final class Graph {
     public record Segment(Node.Kind curve, double bend, int pieces) {
         public Segment {
             if (curve == null) throw new IllegalArgumentException("a segment needs a curve");
-            if (!(Math.abs(bend) <= Node.MAX_CURVATURE)) throw new IllegalArgumentException("bend " + bend + ": -0.5 to 0.5");
+            if (!Node.validBend(bend)) throw new IllegalArgumentException("bend " + bend + ": -0.5 to 0.5, or auto");
             if (pieces < 0 || pieces > Node.MAX_SEGMENTS) throw new IllegalArgumentException("pieces " + pieces + ": 0 to " + Node.MAX_SEGMENTS);
         }
 
@@ -46,8 +46,15 @@ public final class Graph {
      * than drop what it has.
      */
     public static final int FORMAT = 1, FORMAT_SEGMENTS = 2, FORMAT_JOINTS = 3, FORMAT_PROFILES = 4;
-    /** Some point has a drawn section (Section; surf-editor docs/drawn-sections.md). The newest this reads. */
+    /** Some point has a drawn section (Section; surf-editor docs/drawn-sections.md). */
     public static final int FORMAT_SECTIONS = 5;
+    /**
+     * Some point is a 3-point arc (Node.Kind.ARC3), or some curvature or bend is "auto" (Node.AUTO). The newest this
+     * reads. A graph without them is written as before, so files and saved maps keep their exact form.
+     */
+    public static final int FORMAT_ARCS = 6;
+    /** How an AUTO curvature or bend is written. */
+    static final String AUTO_JSON = "auto";
     public static final int MAX_NODES = 4096, MAX_LINKS = 8192;
 
     private final Map<Long, Node> nodes = new LinkedHashMap<>();
@@ -142,7 +149,9 @@ public final class Graph {
 
     /**
      * The links whose ramps change when this node changes: its own, and the ones next to them (their ends bend with
-     * it: a spline's tangents and a joint's mitre come from the neighbours).
+     * it: a spline's tangents and a 3-point arc's circle come from the neighbours). An arc turning AUTO takes its
+     * direction from the ramp next to it, so a run of them changes along with it. And every ramp meeting one of
+     * those at a point: its mitre or smooth joint there follows their direction.
      */
     public Set<Link> touching(long id) {
         Set<Long> near = new HashSet<>();
@@ -153,7 +162,32 @@ public final class Graph {
         }
         Set<Link> out = new java.util.LinkedHashSet<>();
         for (Link l : links) if (near.contains(l.from) || near.contains(l.to)) out.add(l);
+        // Auto arcs next to a changed ramp change too, and then those next to them: until none is added.
+        Set<Long> reached = new HashSet<>();
+        for (Link l : out) {
+            reached.add(l.from);
+            reached.add(l.to);
+        }
+        boolean grew = true;
+        while (grew) {
+            grew = false;
+            for (Link l : links) {
+                if (out.contains(l) || !autoArc(l) || !reached.contains(l.from) && !reached.contains(l.to)) continue;
+                out.add(l);
+                reached.add(l.from);
+                reached.add(l.to);
+                grew = true;
+            }
+        }
+        // The joints at the ends of every ramp whose curve may have changed.
+        for (Link l : links) if (reached.contains(l.from) || reached.contains(l.to)) out.add(l);
         return out;
+    }
+
+    /** Whether a link is an arc turning AUTO (its own segment's, or its first node's). */
+    private boolean autoArc(Link l) {
+        Segment s = segment(l);
+        return s.curve() == Node.Kind.ARC && Node.auto(s.bend());
     }
 
     /** Every link's ramp. */
@@ -171,14 +205,17 @@ public final class Graph {
         boolean joints = nodes.values().stream().anyMatch(n -> !n.joint().equals(Node.Joint.CORNER));
         boolean profiles = nodes.values().stream().anyMatch(n -> !n.profile().equals(Profile.RAMP));
         boolean drawn = nodes.values().stream().anyMatch(n -> n.profile().type() == Profile.Type.DRAWN);
-        int format = drawn ? FORMAT_SECTIONS : profiles ? FORMAT_PROFILES : joints ? FORMAT_JOINTS : segments.isEmpty() ? FORMAT : FORMAT_SEGMENTS;
+        boolean arcs = nodes.values().stream().anyMatch(n -> n.kind() == Node.Kind.ARC3 || Node.auto(n.curvature()))
+            || segments.values().stream().anyMatch(s -> s.curve() == Node.Kind.ARC3 || Node.auto(s.bend()));
+        int format = arcs ? FORMAT_ARCS : drawn ? FORMAT_SECTIONS : profiles ? FORMAT_PROFILES : joints ? FORMAT_JOINTS
+            : segments.isEmpty() ? FORMAT : FORMAT_SEGMENTS;
         StringBuilder b = new StringBuilder("{\"format\": ").append(format).append(", \"nodes\": [");
         boolean first = true;
         for (Node n : nodes.values()) {
             b.append(first ? "\n" : ",\n").append("  {\"id\": ").append(n.id()).append(", \"at\": [").append(num(n.at().x)).append(", ")
                 .append(num(n.at().y)).append(", ").append(num(n.at().z)).append("], \"kind\": \"").append(n.kind().name().toLowerCase(Locale.ROOT))
                 .append("\", \"width\": ").append(num(n.width())).append(", \"height\": ").append(num(n.height()))
-                .append(", \"curvature\": ").append(num(n.curvature())).append(", \"segments\": ").append(n.segments())
+                .append(", \"curvature\": ").append(bendJson(n.curvature())).append(", \"segments\": ").append(n.segments())
                 .append(", \"sides\": \"").append(n.sides().name().toLowerCase(Locale.ROOT)).append("\", \"color\": \"")
                 .append(String.format(Locale.ROOT, "#%06x", n.color())).append('"')
                 .append(n.texture().isEmpty() ? "" : ", \"texture\": \"" + n.texture() + "\"")
@@ -198,7 +235,7 @@ public final class Graph {
                 b.append('[').append(l.from).append(", ").append(l.to).append(']');
             } else {
                 b.append("{\"from\": ").append(l.from).append(", \"to\": ").append(l.to).append(", \"curve\": \"")
-                    .append(s.curve().name().toLowerCase(Locale.ROOT)).append("\", \"bend\": ").append(num(s.bend()))
+                    .append(s.curve().name().toLowerCase(Locale.ROOT)).append("\", \"bend\": ").append(bendJson(s.bend()))
                     .append(", \"pieces\": ").append(s.pieces()).append('}');
             }
         }
@@ -272,6 +309,18 @@ public final class Graph {
         return v == Math.rint(v) && Math.abs(v) < 1e15 ? Long.toString((long) v) : Double.toString(v);
     }
 
+    /** A curvature or bend: its number, or "auto". */
+    private static String bendJson(double v) {
+        return Node.auto(v) ? "\"" + AUTO_JSON + "\"" : num(v);
+    }
+
+    /** A curvature or bend as written (bendJson): a number, or "auto". */
+    private static double bend(Map<String, Object> m, String key, double fallback) {
+        Object v = m.get(key);
+        if (AUTO_JSON.equals(v)) return Node.AUTO;
+        return num(m, key, fallback);
+    }
+
     /** Reads a saved graph; a mistake throws IllegalArgumentException saying where. */
     @SuppressWarnings("unchecked")
     public static Graph decode(String json) {
@@ -279,7 +328,7 @@ public final class Graph {
         if (!(root instanceof Map)) throw new IllegalArgumentException("a graph is a JSON object");
         Map<String, Object> m = (Map<String, Object>) root;
         Object format = m.get("format");
-        if (format instanceof Double f && f > FORMAT_SECTIONS) throw new IllegalArgumentException("format " + f.intValue() + " is newer than this mod reads");
+        if (format instanceof Double f && f > FORMAT_ARCS) throw new IllegalArgumentException("format " + f.intValue() + " is newer than this mod reads");
         Graph g = new Graph();
         List<Object> ns = list(m.getOrDefault("nodes", List.of()), "nodes");
         for (int i = 0; i < ns.size(); i++) {
@@ -291,7 +340,7 @@ public final class Graph {
             try {
                 g.put(new Node((long) num(n, "id", where), new V3(d(at.get(0), where), d(at.get(1), where), d(at.get(2), where)),
                     Node.Kind.valueOf(str(n, "kind", "line").toUpperCase(Locale.ROOT)), num(n, "width", Node.DEFAULT_WIDTH),
-                    num(n, "height", Node.DEFAULT_HEIGHT), num(n, "curvature", 0), (int) num(n, "segments", 0),
+                    num(n, "height", Node.DEFAULT_HEIGHT), bend(n, "curvature", 0), (int) num(n, "segments", 0),
                     Node.Sides.valueOf(str(n, "sides", "both").toUpperCase(Locale.ROOT)), color(str(n, "color", "#5b8fd9"), where),
                     str(n, "texture", Palette.NONE), str(n, "shape", Node.NO_SHAPE), num(n, "bank", 0), num(n, "bias", 0),
                     joint(n.get("joint"), where), profile(n.get("profile"), where)));
@@ -309,7 +358,7 @@ public final class Graph {
                     long from = (long) num(l, "from", where), to = (long) num(l, "to", where);
                     g.link(from, to);
                     g.setSegment(new Link(from, to), new Segment(Node.Kind.valueOf(str(l, "curve", "line").toUpperCase(Locale.ROOT)),
-                        num(l, "bend", 0), (int) num(l, "pieces", 0)));
+                        bend(l, "bend", 0), (int) num(l, "pieces", 0)));
                 } else {
                     List<Object> l = list(ls.get(i), where);
                     if (l.size() != 2) throw new IllegalArgumentException("[from, to]");

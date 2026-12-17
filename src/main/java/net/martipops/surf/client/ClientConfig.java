@@ -44,6 +44,11 @@ public final class ClientConfig {
     public static boolean showKeys = true;
     public static boolean showTimer = true;
     public static boolean showHints = true;
+    /**
+     * Routine notices off chat: a checkpoint's split only on the run HUD while it shows the timer, and the server's
+     * rules told once a game session (again when they change). Off: on the action bar and in chat each time.
+     */
+    public static boolean quietChat = true;
     /** Draw imported maps with their own textures where this computer has the game files (off: colours and grid). */
     public static boolean mapTextures = true;
     /** The first-run card was seen (it shows once). */

@@ -74,6 +74,20 @@ neoForge {
             systemProperty("mcsurf.selftest.ghost", System.getenv("SURF_GHOST") ?: "")
             systemProperty("mcsurf.selftest.map", System.getenv("SURF_SELFTEST_MAP") ?: "")
         }
+        // The README's clip and screenshots (client/Media, scripts/media.sh): single player in its own folder, the mod's
+        // own tutorial and a built course only, no CS:S textures read. With SURF_MEDIA_REPLAY (a replay in the run's
+        // mcsurf/replays) and SURF_MEDIA_MAP: stills of that replay's ghost on that map instead, with its textures.
+        register("media") {
+            client()
+            gameDirectory = rootProject.file("run/media")
+            programArguments.addAll("--username", "SurfDev", "--quickPlaySingleplayer", "surf", "--width", "1920", "--height", "1080")
+            val replay = System.getenv("SURF_MEDIA_REPLAY") ?: ""
+            systemProperty("mcsurf.selftest", "true")
+            systemProperty("mcsurf.media", "true")
+            systemProperty("mcsurf.media.replay", replay)
+            systemProperty("mcsurf.media.map", System.getenv("SURF_MEDIA_MAP") ?: "")
+            systemProperty("mcsurf.textures.none", (replay.isEmpty()).toString())
+        }
         // The self-test in single player (the integrated server, whose folder is "."): scripts/play.sh selftest-sp.
         register("selftestSp") {
             client()
@@ -113,6 +127,12 @@ neoForge {
             gameDirectory = rootProject.file("run/server$runSuffix")
             // --port wins over server.properties' server-port, so SURF_PORT moves a dev server without editing it.
             programArguments.addAll("--nogui", "--port", devPort)
+            // SURF_SERVER_WORLD: another world folder under run/server (the self-tests' fresh copy), leaving the one
+            // people play (server.properties' level-name) alone.
+            System.getenv("SURF_SERVER_WORLD")?.let { programArguments.addAll("--world", it) }
+            // scripts/play.sh's self-tests: the server's test-only commands (Platform.SELFTEST_RUN) and self-test hooks
+            // (server/SelfTestHooks) are there.
+            systemProperty("mcsurf.selftest", System.getenv("SURF_SELFTEST_SERVER") ?: "false")
         }
         configureEach {
             logLevel = org.slf4j.event.Level.INFO

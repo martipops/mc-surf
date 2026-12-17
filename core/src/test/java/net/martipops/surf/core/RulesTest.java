@@ -138,7 +138,19 @@ class RulesTest {
         assertEquals(Access.OPS, Rules.LOCKED.build());
         assertEquals(Access.OPS, Rules.LOCKED.loadMaps());
         assertFalse(Rules.LOCKED.loadTest());
-        assertEquals(Rules.FREE.withGates(Access.OPS, Access.OPS, false), Rules.LOCKED);
+        assertEquals(Rules.FREE.withGates(Access.OPS, Access.OPS, false, Access.OPS), Rules.LOCKED);
+        assertEquals(Access.OPS, Rules.LOCKED.saveDrafts());
+        // Saving drafts: ops by default, and a typo is ops too.
+        assertEquals(Access.OPS, Rules.FREE.saveDrafts());
+        List<String> saving = new ArrayList<>();
+        assertEquals(Access.OPS, Rules.parse("saveDrafts=builders\n", saving).saveDrafts());
+        assertEquals(1, saving.size(), saving.toString());
+        Rules listed = Rules.parse("saveDrafts=listed\n", new ArrayList<>());
+        assertEquals(Access.LISTED, listed.saveDrafts());
+        assertEquals(listed, Rules.parse(listed.encode(), new ArrayList<>()), "it round-trips");
+        // A broken file keeps the saving gate where it was.
+        assertEquals(Access.LISTED, Rules.afterProblems(Rules.parse("saveDrafts=everyone\nbad\n", new ArrayList<>()), List.of("bad"), listed, true)
+            .saveDrafts());
         assertNull(Rules.LOCKED.tickRate());
         // A read error on reload keeps the rules read before (a shut server stays shut); at start, LOCKED.
         Rules shut = Rules.parse("build=ops\n", new ArrayList<>());

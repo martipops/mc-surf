@@ -62,6 +62,41 @@ public final class RunVerify {
         if (from < SEED_FRAMES) return Result.refuse("the recording has fewer than " + SEED_FRAMES + " frames before the run");
         if (to < from) return Result.refuse("the recording has no steps to check");
         if (to >= frames.size()) return Result.refuse("the recording ends before the run does");
+        double range = preciseRange(scale);
+        for (int k = from - SEED_FRAMES; k <= to; k++) {
+            RunReplay.Frame f = frames.get(k);
+            if (Math.abs(f.x()) >= range || Math.abs(f.y()) >= range || Math.abs(f.z()) >= range) {
+                return Result.refuse(String.format(java.util.Locale.ROOT,
+                    "the run goes %.0f blocks from the world's centre: at this scale a recording is only precise enough to check within %.0f",
+                    Math.max(Math.abs(f.x()), Math.max(Math.abs(f.y()), Math.abs(f.z()))), range));
+            }
+        }
+        return check(frames, from, to, cfg, tracer, zones, scale);
+    }
+
+    /**
+     * Recorded positions are floats (blocks): their spacing, which doubles at each power of two, must stay this many
+     * times under STEP_TOLERANCE. A step is checked from one rounded frame to the next, so each rounding counts.
+     */
+    public static final double PRECISION_MARGIN = 4;
+    /** Past any world there is: the range search stops here. */
+    private static final double FARTHEST = 1 << 30;
+
+    /**
+     * How far from 0 (blocks, on any axis, exclusive) a recording at this scale (blocks per unit) can be checked: the
+     * first power of two whose float spacing, in units, is past STEP_TOLERANCE / PRECISION_MARGIN. At 1:1 (40 units a
+     * block) 32,768 blocks; a 1:4 placement a quarter of that. Until the physics runs in the file's own coordinates
+     * (plan S1), a run farther out can't be verified, and is refused, not missed.
+     */
+    public static double preciseRange(double scale) {
+        double room = STEP_TOLERANCE / PRECISION_MARGIN * scale;
+        double r = 1;
+        while (r < FARTHEST && Math.ulp((float) r) <= room) r *= 2;
+        return r;
+    }
+
+    /** verify's step by step check, without its refusals (the tests: what a run past preciseRange would do). */
+    static Result check(List<RunReplay.Frame> frames, int from, int to, MoveConfig cfg, Tracer tracer, List<Zone> zones, double scale) {
         MoveState s = new MoveState();
         resync(s, frames, from - 1, cfg, scale, tracer);
         int steps = 0, misses = 0, worstFrame = -1;

@@ -59,6 +59,13 @@ public final class Times {
         return s;
     }
 
+    /** Puts these entries on the course's board and saves it (BoardStore.submitAll); false, the board untouched, if not. */
+    public static boolean submitAll(MinecraftServer server, String course, Style style, List<Leaderboard.Entry> entries) {
+        String why = store.submitAll(key(course), file(server, key(course)), style, entries);
+        if (why != null) SurfMod.LOG.error("Times for {} not saved: {}", course, why);
+        return why == null;
+    }
+
     /** Saves the course's board; false if it wasn't saved. */
     public static boolean save(MinecraftServer server, String course) {
         Leaderboard b = store.loaded(key(course));
@@ -85,14 +92,14 @@ public final class Times {
         Style style = ServerSurf.style(p);
         Runs.Course course = Runs.course(p.level().dimension());
         if (course == null) {
-            Platform.toPlayer(p, new SurfNet.Board("", style.id, "", 0, 0, ""));
+            Platform.toPlayer(p, new SurfNet.Board("", style.id, "", 0, 0, "", true));
             return;
         }
         String physics = ServerSurf.board(p);
         // Shown, not kept: a built course is sent each revision it passes through as it's edited, most never finished.
         Leaderboard b = view(p.level().getServer(), boardKey(course.key(), physics));
         Platform.toPlayer(p, new SurfNet.Board(key(course.key()), style.id, physics, b.rank(style, p.getUUID()), b.size(style),
-            b.slice(style, SENT, p.getUUID()).encode()));
+            b.slice(style, SENT, p.getUUID()).encode(), !course.practice()));
     }
 
     /** Between a course and a physics tag in a board's name. */

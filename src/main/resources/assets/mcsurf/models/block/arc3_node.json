@@ -1,0 +1,1 @@
+{"parent": "minecraft:block/cube_bottom_top", "textures": {"top": "mcsurf:block/arc3_node_top", "side": "mcsurf:block/arc3_node_side", "bottom": "minecraft:block/smooth_stone"}}

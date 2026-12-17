@@ -272,6 +272,8 @@ public final class Builder {
                     "%.0f blocks from the selected point (at most %.0f): a new ramp starts here", d, reach)));
             }
             if (link) n = n.styledLike(from);
+            // An arc starts turning auto (carrying on from the ramp before it), unless it copies another arc's turn.
+            n = n.placedAfter(link ? from : null);
             Generators.put(p.level(), n);
             if (link && !Generators.link(p.level(), from.id(), n.id())) {
                 // Past the brush budget (a long pipe, finely cut): the point stays, on its own.
@@ -419,8 +421,8 @@ public final class Builder {
                     return;
                 }
                 Node.Kind[] kinds = Node.Kind.values();
-                changed = n.withKind(kinds[(n.kind().ordinal() + 1) % kinds.length]);
-                what = "Kind " + changed.kind().name().toLowerCase(Locale.ROOT);
+                changed = n.becoming(kinds[(n.kind().ordinal() + 1) % kinds.length]);
+                what = "Kind " + changed.kind().label();
             }
             case SurfNet.Build.COPY_PREVIOUS -> {
                 Node prev = previous(g, n);
@@ -881,9 +883,11 @@ public final class Builder {
         boolean[] smooth = new boolean[nodes.size()];
         float[] tensions = new float[nodes.size()];
         long[] throughs = new long[nodes.size()];
+        int[] kinds = new int[nodes.size()];
         for (int i = 0; i < nodes.size(); i++) {
             Node n = nodes.get(i);
             ids[i] = n.id();
+            kinds[i] = n.kind().ordinal();
             at[3 * i] = (float) n.at().x;
             at[3 * i + 1] = (float) n.at().y;
             at[3 * i + 2] = (float) n.at().z;
@@ -896,6 +900,7 @@ public final class Builder {
         long[] ends = new long[2 * links.size()];
         int[] curves = new int[links.size()], pieces = new int[links.size()];
         float[] bends = new float[links.size()];
+        boolean[] own = new boolean[links.size()];
         for (int i = 0; i < links.size(); i++) {
             ends[2 * i] = links.get(i).from();
             ends[2 * i + 1] = links.get(i).to();
@@ -903,9 +908,10 @@ public final class Builder {
             curves[i] = seg.curve().ordinal();
             bends[i] = (float) seg.bend();
             pieces[i] = seg.pieces();
+            own[i] = g.ownSegment(links.get(i));
         }
         long sel = g.node(s.selected) == null ? SurfNet.NodeInfo.NO_NODE : s.selected;
-        Platform.toPlayer(p, new SurfNet.BuildView(ids, at, colors, smooth, tensions, throughs, ends, curves, bends, pieces, sel, (float) s.distance,
-            describe(defaults(p))));
+        Platform.toPlayer(p, new SurfNet.BuildView(ids, at, colors, smooth, tensions, throughs, kinds, ends, curves, bends, pieces, own, sel,
+            (float) s.distance, describe(defaults(p))));
     }
 }

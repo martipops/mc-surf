@@ -1,8 +1,1 @@
-{
-  "parent": "minecraft:block/cube_bottom_top",
-  "textures": {
-    "top": "minecraft:block/lime_concrete",
-    "side": "minecraft:block/polished_andesite",
-    "bottom": "minecraft:block/smooth_stone"
-  }
-}
+{"parent": "minecraft:block/cube_bottom_top", "textures": {"top": "mcsurf:block/start_zone_top", "side": "mcsurf:block/start_zone_side", "bottom": "minecraft:block/smooth_stone"}}

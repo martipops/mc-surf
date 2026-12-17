@@ -1,8 +1,1 @@
-{
-  "parent": "minecraft:block/cube_bottom_top",
-  "textures": {
-    "top": "minecraft:block/budding_amethyst",
-    "side": "minecraft:block/amethyst_block",
-    "bottom": "minecraft:block/smooth_stone"
-  }
-}
+{"parent": "minecraft:block/cube_bottom_top", "textures": {"top": "mcsurf:block/spline_node_top", "side": "mcsurf:block/spline_node_side", "bottom": "minecraft:block/smooth_stone"}}

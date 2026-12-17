@@ -99,6 +99,22 @@ public final class BoardStore {
         return new Submitted(r, null);
     }
 
+    /**
+     * Puts several entries on the board at once (old times moved over), as submit does one: on a copy, written first,
+     * the board only once its file is. Null if written, else why not; the board in memory is then as it was.
+     */
+    public String submitAll(String key, Path f, Style style, java.util.List<Leaderboard.Entry> entries) {
+        Leaderboard b = board(key, f);
+        String why = refusal(key);
+        if (why != null) return why;
+        Leaderboard next = Leaderboard.decode(b.encode());
+        for (Leaderboard.Entry e : entries) next.submit(style, e);
+        String failed = write(key, f, next);
+        if (failed != null) return failed;
+        boards.put(key, next);
+        return null;
+    }
+
     /** Writes b as the board's file: null if written, else why not. */
     public String write(String key, Path f, Leaderboard b) {
         String why = refusal(key);

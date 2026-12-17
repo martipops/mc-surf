@@ -52,9 +52,12 @@ public final class ScaffoldItem extends BlockItem {
         if (!(player instanceof ServerPlayer p)) return InteractionResult.SUCCESS;
         BlockPos pos = airTarget(Builder.eye(p), Builder.look(p), Builder.distance(p));
         BlockState here = level.getBlockState(pos);
-        if (!here.canBeReplaced() || !level.mayInteract(p, pos) || !p.mayBuild()) return InteractionResult.FAIL;
+        if (!level.isInWorldBounds(pos) || !here.canBeReplaced() || !level.mayInteract(p, pos) || !p.mayBuild()) return InteractionResult.FAIL;
         BlockState state = getBlock().defaultBlockState();
-        level.setBlock(pos, state, Block.UPDATE_ALL);
+        // As a block placed on a block: never into a player or mob, and the item only goes if the block went in.
+        if (!level.isUnobstructed(state, pos, net.minecraft.world.phys.shapes.CollisionContext.empty())) return InteractionResult.FAIL;
+        // Through the loader's place check, so a claim or protection mod can refuse it as it would a block on a block.
+        if (!Platform.get().placeByPlayer(p, hand, p.level(), pos, state, net.minecraft.core.Direction.UP)) return InteractionResult.FAIL;
         //? if >=26.4 {
         /*var sound = state.getSounds(level);
         sound.placeSound().ifPresent(s -> level.playSound(null, pos, s.value(), SoundSource.BLOCKS, (sound.volume() + 1) / 2, sound.pitch() * PITCH));

@@ -223,7 +223,7 @@ class GeneratorTest {
         assertFalse(g.encode().contains("\"curve\""));
         assertThrows(IllegalArgumentException.class, () -> g.setSegment(new Graph.Link(2, 3), s), "no such link");
         assertThrows(IllegalArgumentException.class, () -> new Graph.Segment(Node.Kind.ARC, 0.6, 0));
-        assertThrows(IllegalArgumentException.class, () -> Graph.decode("{\"format\": " + (Graph.FORMAT_SECTIONS + 1) + ", \"nodes\": [], \"links\": []}"),
+        assertThrows(IllegalArgumentException.class, () -> Graph.decode("{\"format\": " + (Graph.FORMAT_ARCS + 1) + ", \"nodes\": [], \"links\": []}"),
             "a newer format");
     }
 

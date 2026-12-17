@@ -48,6 +48,7 @@ final class FabricClientConfig {
         ClientConfig.showKeys = flag(p, "showKeys", ClientConfig.showKeys);
         ClientConfig.showTimer = flag(p, "showTimer", ClientConfig.showTimer);
         ClientConfig.showHints = flag(p, "showHints", ClientConfig.showHints);
+        ClientConfig.quietChat = flag(p, "quietChat", ClientConfig.quietChat);
         ClientConfig.mapTextures = flag(p, "mapTextures", ClientConfig.mapTextures);
         ClientConfig.onboarded = flag(p, "onboarded", ClientConfig.onboarded);
         ClientConfig.historyKeep = (int) Math.round(number(p, "historyKeep", ClientConfig.historyKeep, 0, ClientConfig.MAX_HISTORY_KEEP));
@@ -69,6 +70,7 @@ final class FabricClientConfig {
         p.setProperty("showKeys", Boolean.toString(ClientConfig.showKeys));
         p.setProperty("showTimer", Boolean.toString(ClientConfig.showTimer));
         p.setProperty("showHints", Boolean.toString(ClientConfig.showHints));
+        p.setProperty("quietChat", Boolean.toString(ClientConfig.quietChat));
         p.setProperty("mapTextures", Boolean.toString(ClientConfig.mapTextures));
         p.setProperty("onboarded", Boolean.toString(ClientConfig.onboarded));
         p.setProperty("historyKeep", Integer.toString(ClientConfig.historyKeep));

@@ -27,8 +27,10 @@ public final class RunHooks {
     public static final String TIME = "mcsurf.time";
     /** Milliseconds of their best on that board (course, style and physics). */
     public static final String BEST = "mcsurf.best";
-    /** Their rank on that board, 1 = the record. */
+    /** Their rank on that board, 1 = the record; NOT_RANKED for a finish that ranks nowhere. */
     public static final String RANK = "mcsurf.rank";
+    /** mcsurf.rank of a finish with no board, or whose board couldn't be saved (the last finish's rank would lie). */
+    public static final int NOT_RANKED = 0;
     /** How many runs they've finished (on this server, any map). */
     public static final String FINISHES = "mcsurf.finishes";
     public static final Identifier FINISH_TAG = Identifier.fromNamespaceAndPath(SurfMod.ID, "finish");
@@ -61,7 +63,10 @@ public final class RunHooks {
         return true;
     }
 
-    /** A finish was accepted: the scores, then #mcsurf:finish as the player. r is null without a course board. */
+    /**
+     * A finish was accepted: the scores, then #mcsurf:finish as the player. r is null when it ranks nowhere (no course
+     * board, or the board couldn't be saved): mcsurf.rank is then NOT_RANKED.
+     */
     static void finished(ServerPlayer p, double seconds, Leaderboard.Result r) {
         MinecraftServer server = p.level().getServer();
         ServerScoreboard board = server.getScoreboard();
@@ -72,6 +77,9 @@ public final class RunHooks {
             double bestSeconds = best == null ? seconds : best.seconds();
             board.getOrCreatePlayerScore(p, objective(board, BEST)).set((int) Math.round(bestSeconds * MS));
             board.getOrCreatePlayerScore(p, objective(board, RANK)).set(r.rank());
+        } else {
+            // No rank for this one (mcsurf.best stays the board's, untouched).
+            board.getOrCreatePlayerScore(p, objective(board, RANK)).set(NOT_RANKED);
         }
         //? if >=26.4 {
         /*List<CommandFunction<CommandSourceStack>> fns = server.getFunctions().getTag(FINISH_TAG).orElse(List.of());

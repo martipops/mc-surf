@@ -93,6 +93,29 @@ class BoardStoreTest {
         assertEquals(1, fresh.board("surf@m2", f).size(Style.NORMAL));
     }
 
+    /**
+     * Bug hunt (2026-12-15): old times moved onto a board (ServerSurf.migrateTimes) went into the board in memory
+     * before it was saved, so a board that couldn't be written showed (and later wrote) times that weren't on disk.
+     * submitAll writes a copy first: on a failed write the board in memory is as it was.
+     */
+    @Test
+    void oldTimesNotWrittenLeaveTheBoardAsItWas() throws IOException {
+        Path f = dir.resolve("surf@m1.times");
+        BoardStore store = new BoardStore(null);
+        store.mainOpen(true);
+        assertNull(store.submit("surf@m1", f, Style.NORMAL, finish("a", 2000)).refused());
+        Files.createDirectories(f.resolveSibling(f.getFileName() + ".partial"));
+        assertNotNull(store.submitAll("surf@m1", f, Style.NORMAL, List.of(finish("b", 1500), finish("c", 2500))), "not written");
+        assertEquals(1, store.board("surf@m1", f).size(Style.NORMAL), "the board in memory keeps only its own time");
+        // Written once it can be: both on the board, in memory and on disk.
+        Files.delete(f.resolveSibling(f.getFileName() + ".partial"));
+        assertNull(store.submitAll("surf@m1", f, Style.NORMAL, List.of(finish("b", 1500), finish("c", 2500))));
+        assertEquals(3, store.board("surf@m1", f).size(Style.NORMAL));
+        BoardStore fresh = new BoardStore(null);
+        fresh.mainOpen(true);
+        assertEquals(3, fresh.board("surf@m1", f).size(Style.NORMAL));
+    }
+
     /** A board whose file couldn't be read (BoardFile's lock) refuses finishes the same way. */
     @Test
     void anUnreadableBoardTakesNoFinish() throws IOException {

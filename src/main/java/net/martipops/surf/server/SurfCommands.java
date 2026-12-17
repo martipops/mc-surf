@@ -17,8 +17,10 @@ import java.util.Map;
 import java.util.TreeMap;
 import java.util.concurrent.CompletableFuture;
 import java.util.stream.Stream;
+import net.martipops.surf.Platform;
 import net.martipops.surf.SurfMod;
 import net.martipops.surf.SurfMode;
+import net.martipops.surf.net.SurfNet;
 import net.martipops.surf.Suggest;
 import net.martipops.surf.core.Brush;
 import net.martipops.surf.core.Shapes;
@@ -172,13 +174,16 @@ public final class SurfCommands {
         }));
         root.then(gm("ghost")
             .then(Commands.literal("stop").executes(c -> {
-                Ghosts.stop(c.getSource().getLevel());
+                // A player's own race (each player races theirs); from the console, every race in the dimension.
+                ServerPlayer p = c.getSource().getPlayer();
+                if (p != null) Ghosts.stop(p.getUUID());
+                else Ghosts.stop(c.getSource().getLevel());
                 c.getSource().sendSuccess(() -> Component.literal(
                     "Ghosts removed. Saved runs come back at the start zone; /surf autoghost off stops that."), false);
                 return 1;
             }))
             .then(Commands.literal("go").executes(c -> {
-                boolean ok = Ghosts.go(c.getSource().getLevel());
+                boolean ok = Ghosts.go(c.getSource().getPlayerOrException());
                 if (ok) c.getSource().sendSuccess(() -> Component.literal("Ghosts started (the start zone won't reset them now)."), false);
                 else c.getSource().sendFailure(Component.literal("No ghosts here: /surf ghost <replays> first."));
                 return ok ? 1 : 0;
@@ -252,11 +257,55 @@ public final class SurfCommands {
             .then(Commands.literal("cancel").executes(maps(c -> Placing.cancel(c.getSource()))))
             .then(Commands.argument("file", StringArgumentType.string()).suggests(Suggest.server(SurfCommands::suggestMaps))
                 .executes(maps(c -> Placing.start(c.getSource(), StringArgumentType.getString(c, "file"))))));
+        // Builders the rules let save (saveDrafts=; DraftSaves checks, for the dialog's packet too): what was built here
+        // as a map draft, in the server's drafts folder, never the maps folder. No name: the save dialog.
+        root.then(Commands.literal("map")
+            .then(Commands.literal("save")
+                .executes(c -> {
+                    DraftSaves.openDialog(c.getSource().getPlayerOrException());
+                    return 1;
+                })
+                .then(Commands.argument("name", StringArgumentType.word())
+                    .executes(c -> DraftSaves.save(c.getSource().getPlayerOrException(), StringArgumentType.getString(c, "name"), "", "", false) ? 1 : 0)
+                    .then(Commands.literal("here")
+                        .executes(c -> DraftSaves.save(c.getSource().getPlayerOrException(), StringArgumentType.getString(c, "name"), "", "", true) ? 1 : 0))))
+            .then(Commands.literal("drafts").executes(c -> DraftSaves.list(c.getSource().getPlayerOrException())))
+            // Admins and publishers (MapPublishing checks): drafts into the maps folder and out again.
+            .then(Commands.literal("publish").then(Commands.argument("name", StringArgumentType.word())
+                .executes(c -> MapPublishing.publish(c.getSource().getPlayerOrException(), StringArgumentType.getString(c, "name")))))
+            .then(Commands.literal("trust").then(Commands.argument("name", StringArgumentType.word())
+                .executes(c -> MapPublishing.trust(c.getSource().getPlayerOrException(), StringArgumentType.getString(c, "name")))))
+            .then(Commands.literal("remove").then(Commands.argument("name", StringArgumentType.word())
+                .executes(c -> MapPublishing.remove(c.getSource().getPlayerOrException(), StringArgumentType.getString(c, "name"))))));
         root.then(GenCommands.tree());
+        // Self-test faults (SelfTestHooks): registered only when the game runs as a self-test, never on a normal
+        // server, even for operators. The player's next placement here is refused for room (full), or fails as it
+        // goes in (adding), once the map before is out (removing), or at its signs (signs): each must leave the world
+        // consistent (ServerSurf.place).
+        if (SelfTestHooks.ENABLED) {
+            var placement = Commands.literal("placement");
+            for (ServerSurf.Fault f : ServerSurf.Fault.values()) {
+                if (f == ServerSurf.Fault.NONE) continue;
+                placement.then(Commands.literal(f.name().toLowerCase(Locale.ROOT))
+                    .executes(c -> selfTestPlacement(c.getSource().getPlayerOrException(), f)));
+            }
+            root.then(gm("selftest").then(placement));
+        }
         root.then(AdminCommands.roleTree());
         root.then(AdminCommands.adminTree());
         root.then(AdminCommands.loadTestTree());
         root.then(gm("selftest")
+            // The drafts leg saves twice in a row: the second within the minute would be refused.
+            .then(Commands.literal("drafts").executes(c -> {
+                DraftSaves.forgetBudget(c.getSource().getPlayerOrException());
+                return 1;
+            })
+                // The leg's own published draft, taken out: its kept-aside copies go (only the self-test draft's).
+                .then(Commands.literal("clean").executes(c -> selfTestClean(c.getSource()))))
+            // The claims leg (client/ClaimsTest): a stand-in claim mod refusing every block players place.
+            .then(Commands.literal("refuseplace")
+                .then(Commands.literal("on").executes(c -> refusePlaces(c.getSource(), true)))
+                .then(Commands.literal("off").executes(c -> refusePlaces(c.getSource(), false))))
             .then(Commands.literal("ramp").executes(c -> selfTestRamp(c.getSource().getPlayerOrException(), TestRamp.WHOLE))
                 .then(Commands.literal("seams").executes(c -> selfTestRamp(c.getSource().getPlayerOrException(), TestRamp.SEAMS)))
                 .then(Commands.literal("gaps").executes(c -> selfTestRamp(c.getSource().getPlayerOrException(), TestRamp.GAPS))))
@@ -280,6 +329,11 @@ public final class SurfCommands {
                 .then(Commands.literal("board").then(Commands.argument("how", StringArgumentType.word())
                     .executes(c -> selfTestBoard(c.getSource().getPlayerOrException(), StringArgumentType.getString(c, "how")))))
                 .then(Commands.literal("kept").executes(c -> selfTestKept(c.getSource().getPlayerOrException())))
+                // The scenario's fast R after a best: the dimension's races outdated, as a saved run makes them.
+                .then(Commands.literal("outdated").executes(c -> {
+                    Ghosts.runSaved(c.getSource().getLevel());
+                    return 1;
+                }))
                 .then(Commands.literal("edit").executes(c -> selfTestCourseEdit(c.getSource().getPlayerOrException(), true))
                     .then(Commands.literal("clear").executes(c -> selfTestCourseEdit(c.getSource().getPlayerOrException(), false))))
                 .then(Commands.argument("x", IntegerArgumentType.integer()).then(Commands.argument("y", IntegerArgumentType.integer())
@@ -318,6 +372,11 @@ public final class SurfCommands {
     private static final String[][] HELP = {
         {"/surf load <map> [here]", "load a map (Tab lists them); here: move it to where you stand", "load"},
         {"/surf place <map>", "show a map's outline where it would load; nudge <x> <y> <z>, here, confirm, cancel", "load"},
+        {"/surf map save [name] [here]", "save what's built here as a map draft (no name: the save dialog); here: players start where you stand", "save"},
+        {"/surf map drafts", "your map drafts", "save"},
+        {"/surf map publish <name>", "put a draft in the maps folder, live (admins and publishers)", "publish"},
+        {"/surf map remove <name>", "take a published map out (kept aside): its owner or an admin", "publish"},
+        {"/surf map trust <name>", "trust a saved map put in the maps folder by hand, as it is now", "op"},
         {"/surf rules", "this server's rules (fixed physics, styles, who loads maps); ops: /surf rules reload", ""},
         {"/surf reset", "back to the map's start (the R key)", ""},
         {"/surf bonus [n]", "to a bonus's start; its time goes on the bonus's own board", ""},
@@ -345,7 +404,7 @@ public final class SurfCommands {
             + " shows build view):",
         "Line, Arc and Spline Ramp Nodes: right-click places a point where the outline is, even in the air;"
             + " a second point forms a ramp; sneak + scroll moves the outline nearer or farther",
-        "On a point: right-click selects, sneak + right-click links, left-click removes; G quick changes, N all settings",
+        "On a point: right-click selects, sneak + right-click links, left-click removes; U quick menu, N all settings",
         "On a segment's handle (its middle): hold right-click and move to bend it",
         "Z undo, Y redo (while holding a builder item)",
         "Start, Finish, Checkpoint and Reset Zones: the run's zones; right-click a zone's marker for its settings",
@@ -376,6 +435,8 @@ public final class SurfCommands {
         StringBuilder sb = new StringBuilder("mc-surf commands:");
         for (String[] h : HELP) {
             if (h[2].equals("op") && !op || h[2].equals("load") && !ServerRules.mayLoadMaps(src)) continue;
+            if (h[2].equals("save") && !(src.getEntity() instanceof ServerPlayer sp && ServerRules.maySaveDrafts(sp))) continue;
+            if (h[2].equals("publish") && !(src.getEntity() instanceof ServerPlayer sp && ServerRules.mayPublish(sp))) continue;
             sb.append("\n").append(h[0]).append(": ").append(h[1]);
         }
         sb.append("\n");
@@ -411,7 +472,8 @@ public final class SurfCommands {
      */
     private static int selfTestRamp(ServerPlayer p, TestRamp kind) {
         ServerLevel level = p.level();
-        ServerSurf.clear(level);
+        // The geometry only: saved runs stay (the load test's bots replay the one kept on this ramp, built again).
+        ServerSurf.clear(level, false);
         double x = Math.floor(p.getX()), z = Math.floor(p.getZ()), base = Math.floor(p.getY()) + 30;
         double height = 8, half = 6;
         java.util.List<Brush> pieces = new java.util.ArrayList<>();
@@ -696,7 +758,8 @@ public final class SurfCommands {
         if (first) s.pos1 = at;
         else s.pos2 = at;
         ServerSurf.sendSelection(p);
-        p.sendSystemMessage(Component.literal((first ? "Corner 1" : "Corner 2") + " at " + at.toShortString() + boxSize(s)));
+        // On the action bar: a click's echo (the selection box shows it too), not worth a chat line each time.
+        p.sendOverlayMessage(Component.literal((first ? "Corner 1" : "Corner 2") + " at " + at.toShortString() + boxSize(s)));
     }
 
     private static String boxSize(ServerSurf.Selection s) {
@@ -760,10 +823,12 @@ public final class SurfCommands {
         ServerPlayer p = c.getSource().getPlayerOrException();
         double[] b = box(c, p);
         if (b == null) return 0;
-        ServerSurf.setTimerZone(p.level(), new Zone(0, b[0], b[1], b[2], b[3], b[4], b[5],
+        String was = ServerSurf.setTimerZone(p.level(), new Zone(0, b[0], b[1], b[2], b[3], b[4], b[5],
             (b[0] + b[3]) / 2, b[1], (b[2] + b[5]) / 2, p.getYRot(), kind, index));
         String what = kind == Zone.Kind.CHECKPOINT ? "Checkpoint " + index : kind == Zone.Kind.START ? "Start zone" : "End zone";
-        c.getSource().sendSuccess(() -> Component.literal(what + " set to the selection."), true);
+        c.getSource().sendSuccess(() -> Component.literal(what + " set to the selection."
+            + (was == null ? "" : " The track was saved map " + was + "'s: it's a local edit now, its times go on this world's own"
+                + " board (with everything around it counting), never the map's.")), true);
         return 1;
     }
 
@@ -802,7 +867,7 @@ public final class SurfCommands {
         if (s.spline == null) return false;
         s.spline.add(point);
         ServerSurf.sendSelection(p);
-        p.sendSystemMessage(Component.literal("Spline point " + s.spline.size() + " at " + point.toShortString()
+        p.sendOverlayMessage(Component.literal("Spline point " + s.spline.size() + " at " + point.toShortString()
             + (s.spline.size() >= 2 ? ". /surf spline build when done, /surf spline undo to take it back." : "")));
         return true;
     }
@@ -916,9 +981,17 @@ public final class SurfCommands {
 
     static String sha1(Path f) {
         try {
-            return java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-1").digest(Files.readAllBytes(f)));
-        } catch (IOException | java.security.NoSuchAlgorithmException e) {
+            return sha1(Files.readAllBytes(f));
+        } catch (IOException e) {
             return "";
+        }
+    }
+
+    static String sha1(byte[] b) {
+        try {
+            return java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-1").digest(b));
+        } catch (java.security.NoSuchAlgorithmException e) {
+            throw new IllegalStateException("SHA-1 is part of every Java", e);
         }
     }
 
@@ -948,9 +1021,9 @@ public final class SurfCommands {
      * zones would sit in the wrong places. A zones/<map>.sha1 next to the zones names the build they're for (the map
      * file's SHA-1).
      */
-    static List<MomentumZones.SourceZone> momentumZones(Path file, Path zonesFile, BspReader.BspMap map, String[] note) throws IOException {
+    static List<MomentumZones.SourceZone> momentumZones(String fileSha1, Path zonesFile, BspReader.BspMap map, String[] note) throws IOException {
         String wanted = zonesHash(zonesFile);
-        String have = wanted == null ? null : sha1(file);
+        String have = wanted == null ? null : fileSha1;
         if (Files.isRegularFile(zonesFile) && wanted != null && !wanted.equalsIgnoreCase(have)) {
             note[0] = " Momentum zones (" + ZONES_DIR + "/" + zonesFile.getFileName() + ") not used: they're for another build of this map.";
         } else if (Files.isRegularFile(zonesFile)) {
@@ -970,18 +1043,105 @@ public final class SurfCommands {
      * note[0] says), or an mc-surf .json map (in blocks already: scale and filter don't apply).
      */
     static BspImport.Result convert(Path file, double scale, V3 anchor, BspImport.Filter filter, int group, String[] note) throws IOException {
+        return convert(read(file), scale, anchor, filter, group, note);
+    }
+
+    /** The same from one read of the file: a lifted second placement reuses it, so both are the same version. */
+    static BspImport.Result convert(MapRead r, double scale, V3 anchor, BspImport.Filter filter, int group, String[] note) throws IOException {
+        if (r.map() != null) return r.map().place(anchor, group);
+        String fileName = r.file().getFileName().toString();
+        Path zonesFile = r.file().resolveSibling(ZONES_DIR).resolve(MapFolder.shortName(fileName) + ".json");
+        List<MomentumZones.SourceZone> zones = momentumZones(r.sha1(), zonesFile, r.bsp(), note);
+        return BspImport.convert(r.bsp(), scale, anchor, filter, group, zones);
+    }
+
+    /**
+     * One read of a map file: its bytes, their SHA-1, and what they decode to (an mc-surf map, or a BSP); for a saved
+     * map, its course and how the index stands on these very bytes. Everything a load records comes from this one
+     * read, so a file replaced meanwhile can't pair one version's identity with another's geometry.
+     */
+    record MapRead(Path file, String sha1, SurfMap map, BspReader.BspMap bsp, Saved saved) {}
+
+    /** A read for a load: an mc-surf map's under the drafts' lock, so a publish can't come between its bytes and its standing. */
+    static MapRead read(net.minecraft.server.MinecraftServer server, Path file) throws IOException {
+        if (!MapFolder.isSurfMap(file.getFileName().toString())) return read(file);
+        return DraftSaves.store(server).locked(() -> read(file));
+    }
+
+    /** A read with no lock (the placement preview: it records nothing). */
+    static MapRead read(Path file) throws IOException {
         String fileName = file.getFileName().toString();
-        if (MapFolder.isSurfMap(fileName)) {
-            try {
-                return SurfMap.parse(Files.readString(file, java.nio.charset.StandardCharsets.UTF_8)).place(anchor, group);
-            } catch (IllegalArgumentException e) {
-                throw new IOException(fileName + ": " + e.getMessage(), e);
-            }
+        if (!MapFolder.isSurfMap(fileName)) {
+            byte[] b = Files.readAllBytes(file);
+            return new MapRead(file, sha1(b), null, BspReader.read(b), null);
         }
-        Path zonesFile = file.resolveSibling(ZONES_DIR).resolve(MapFolder.shortName(fileName) + ".json");
-        BspReader.BspMap map = BspReader.read(Files.readAllBytes(file));
-        List<MomentumZones.SourceZone> zones = momentumZones(file, zonesFile, map, note);
-        return BspImport.convert(map, scale, anchor, filter, group, zones);
+        // Bounded before anything is read: a saved map's stored size is capped.
+        if (Files.size(file) > SurfMap.MAX_STORED_BYTES) throw new IOException(fileName + ": over " + (SurfMap.MAX_STORED_BYTES >> 20) + " MiB as stored");
+        byte[] b = Files.readAllBytes(file);
+        SurfMap m;
+        try {
+            m = SurfMap.read(b);
+        } catch (IllegalArgumentException e) {
+            throw new IOException(fileName + ": " + e.getMessage(), e);
+        }
+        Saved s = null;
+        if (m.saved != null) {
+            String name = MapFolder.shortName(fileName);
+            s = new Saved(net.martipops.surf.core.CourseNames.saved(name, m.revision()), net.martipops.surf.core.MapLibrary.standing(file.getParent(), name, b),
+                net.martipops.surf.core.CourseRules.of(m.saved));
+        }
+        return new MapRead(file, sha1(b), m, null, s);
+    }
+
+    /** The self-test draft's name (client/DraftTest.NAME): the only one whose kept-aside copies the self-test clears. */
+    private static final String SELFTEST_DRAFT = "selftest_draft";
+
+    /**
+     * /surf selftest refuseplace on|off: only in a self-test run (Platform.SELFTEST_RUN; checked on use, since 26.4
+     * takes no lambda in a command's requires). Anywhere else it changes nothing.
+     */
+    private static int refusePlaces(CommandSourceStack src, boolean on) {
+        if (!net.martipops.surf.Platform.SELFTEST_RUN) {
+            src.sendFailure(Component.literal("Only in a self-test run (the server started with -Dmcsurf.selftest=true)"));
+            return 0;
+        }
+        net.martipops.surf.Platform.refusePlacesForSelfTest = on;
+        src.sendSuccess(() -> Component.literal("Players' blocks are " + (on ? "refused, as a claim would" : "allowed again")), false);
+        return 1;
+    }
+
+    /** /surf selftest drafts clean: deletes selftest_draft.json.removed-* from the maps folder; how many. */
+    private static int selfTestClean(CommandSourceStack src) {
+        String prefix = SELFTEST_DRAFT + SurfMap.EXTENSION + net.martipops.surf.core.MapLibrary.REMOVED;
+        int n = 0;
+        try (java.util.stream.Stream<Path> s = Files.list(mapsDir(src))) {
+            for (Path f : s.toList()) if (f.getFileName().toString().startsWith(prefix) && Files.deleteIfExists(f)) n++;
+        } catch (IOException e) {
+            src.sendFailure(Component.literal("Can't clear the self-test's old maps: " + e.getMessage()));
+            return 0;
+        }
+        int cleared = n;
+        src.sendSuccess(() -> Component.literal("Cleared " + cleared + " kept-aside self-test drafts"), false);
+        return Math.max(1, n);
+    }
+
+    /** A saved map's course (name~r<revision>) and whether the maps folder's index vouches for its bytes. */
+    record Saved(String course, net.martipops.surf.core.MapLibrary.Standing standing, net.martipops.surf.core.CourseRules rules) {}
+
+    /** What the load says about a saved map: its revision, how it stands, and that it's practice for now. */
+    private static String savedNote(Saved s) {
+        if (s == null) return "";
+        String standing = switch (s.standing()) {
+            case PUBLISHED -> "published";
+            case TRUSTED -> "trusted";
+            case UNTRUSTED -> "not published or trusted as it is now (/surf map trust)";
+        };
+        var r = s.rules();
+        String asks = (r.unitsPerBlock() != net.martipops.surf.core.Physics.STANDARD_UNITS_PER_BLOCK
+            ? String.format(Locale.ROOT, " It's made for %s units per block.", r.encode().split(",")[0]) : "")
+            + (r.physics().isEmpty() ? "" : " It needs the physics " + r.physics() + ".")
+            + (r.styles().isEmpty() ? "" : " Its boards take " + String.join(", ", r.styles()) + ".");
+        return " Saved map " + s.course() + ", " + standing + "; its runs are practice (no board) in this version." + asks;
     }
 
     /** The same for a footprint (x0..x1, z0..z1) whose lowest point is low. */
@@ -1086,6 +1246,13 @@ public final class SurfCommands {
         }
         Path file = found.get();
         String fileName = file.getFileName().toString();
+        try {
+            // One name, one file, as the map library has it: surf_x.bsp beside surf_x.json leaves which one to chance.
+            net.martipops.surf.core.MapLibrary.installed(dir, MapFolder.shortName(fileName));
+        } catch (IllegalArgumentException | IOException e) {
+            src.sendFailure(Component.literal("Not loaded: " + e.getMessage() + "."));
+            return 0;
+        }
         ServerLevel level = p.level();
         Vec3 at = p.position();
         V3 saved = placed != null ? placed : replace && !here ? ServerSurf.placement(level.dimension(), fileName) : null;
@@ -1102,11 +1269,17 @@ public final class SurfCommands {
         // the map would cut into the ground; then place it on the main thread.
         // Momentum Mod zones for the timer, if the maps folder has them (zones/<map>.json) and they fit this map.
         String[] zonesNote = {""};
-        String[] sha = {""};
+        MapRead[] read = {null};
         CompletableFuture.supplyAsync(() -> {
             try {
-                sha[0] = sha1(file);
-                return convert(file, scale, anchor, filter, group, zonesNote).turned(turns);
+                read[0] = read(server, file);
+                // A saved map's identity is kept for the loaded map only: imported beside it, its tracks would be
+                // taken for built ones and ranked. So a saved map loads (in place of the loaded map), never imports.
+                if (!replace && read[0].saved() != null) {
+                    throw new IOException(name + " is a saved map: /surf load it (it takes the loaded map's place); importing one beside "
+                        + "another map isn't offered yet");
+                }
+                return convert(read[0], scale, anchor, filter, group, zonesNote).turned(turns);
             } catch (IOException e) {
                 throw new RuntimeException(e.getMessage(), e);
             }
@@ -1117,7 +1290,7 @@ public final class SurfCommands {
             V3 lifted = anchor.add(new V3(0, lift, 0));
             return CompletableFuture.supplyAsync(() -> {
                 try {
-                    return convert(file, scale, lifted, filter, group, new String[1]).turned(turns);
+                    return convert(read[0], scale, lifted, filter, group, new String[1]).turned(turns);
                 } catch (IOException e) {
                     throw new RuntimeException(e.getMessage(), e);
                 }
@@ -1129,7 +1302,14 @@ public final class SurfCommands {
                 SurfMod.LOG.warn("Import of {} failed", name, cause);
                 return;
             }
-            List<Brush> added = apply(level, p, fileName, group, r, replace, sha[0]);
+            ServerSurf.Placed outcome = apply(level, p, fileName, group, r, replace, read[0].sha1(), read[0].saved());
+            if (outcome.refusal() != null) {
+                src.sendFailure(Component.literal(outcome.refusal()));
+                // The maps' result packet too: a client (the map menu, the self-test) hears it without reading chat.
+                if (p != null) Platform.toPlayer(p, new SurfNet.DraftResult(false, false, "", "", outcome.refusal()));
+                return;
+            }
+            List<Brush> added = outcome.added();
             V3 spawn = r.spawn();
             // To the map's spawn (its start area), which may be well above where the command was typed. In surf
             // movement first: brushes only collide in it, so in vanilla the player would drop through the start
@@ -1144,28 +1324,47 @@ public final class SurfCommands {
                 + " brushes, " + teleports + " teleports" + (pushes > 0 ? ", " + pushes + " pushes" : "") + " and " + timers
                 + " timer zone(s) as group " + group
                 + (r.skipped() > 0 ? " (" + r.skipped() + " unusable skipped)" : "")
+                + (outcome.signsSkipped() > 0 ? " (" + outcome.signsSkipped() + " signs couldn't be placed)" : "")
                 + (saved == null && raised > 0 ? String.format(Locale.ROOT, ", raised %.0f blocks to clear the ground", raised) : "")
-                + ". You're at its spawn (R comes back here). /surf delgroup " + group + " or /surf unload removes it." + zonesNote[0]), true);
+                + ". You're at its spawn (R comes back here). /surf delgroup " + group + " or /surf unload removes it." + zonesNote[0]
+                + (replace ? savedNote(read[0].saved()) : "") + (saved == null ? "" : insideNote(level, group))), true);
         }));
         return 1;
     }
 
     /**
-     * Puts a converted map in the level (main thread): its brushes and zones, and the surf spawn at its spawn. With
-     * replace it becomes the level's loaded map (the one before goes) and keeps this placement. The brushes added.
+     * What else is inside the placed saved map's play volume (plan I1): runs on it pass through, and with
+     * isolatedSolids=refuse it wouldn't rank. group: the placement's own (not whichever map owns the main track).
      */
-    private static List<Brush> apply(ServerLevel level, ServerPlayer by, String fileName, int group, BspImport.Result r,
-                                     boolean replace, String sha) {
-        if (replace) ServerSurf.removeLoadedMaps(level);
-        List<Brush> added = ServerSurf.add(level, by, r.brushes(), group);
-        ServerSurf.addDecor(level, r.decor().withGroup(group));
-        ServerSurf.addZones(level, r.zones());
-        Signs.place(level, group, r.signs());
-        V3 spawn = r.spawn();
-        ServerSurf.setSpawn(level, new Vec3(spawn.x, spawn.y, spawn.z), r.spawnYaw());
-        if (replace) ServerSurf.mapLoaded(level, fileName, group, r.origin(), r.scale(), r.turns(), sha);
-        if (replace) ServerSurf.setPlacement(level.dimension(), fileName, r.anchor(), r.turns());
-        return added;
+    private static String insideNote(ServerLevel level, int group) {
+        net.martipops.surf.core.Eligibility inside = ServerSurf.eligibilityOf(level, group);
+        String refusal = inside.refusal(ServerRules.get());
+        return " Runs on it are isolated: " + (refusal != null ? refusal : inside.note()) + ".";
+    }
+
+    private static int selfTestPlacement(ServerPlayer p, ServerSurf.Fault fault) {
+        SelfTestHooks.arm(p, fault);
+        p.sendSystemMessage(Component.literal("Your next placement here " + (fault == ServerSurf.Fault.FULL ? "is refused as past the budget"
+            : "fails (" + fault.name().toLowerCase(Locale.ROOT) + ")") + " (self-test)."));
+        return 1;
+    }
+
+    /**
+     * Puts a converted map in the level (main thread) as one change: ServerSurf.place (checked first, made silently,
+     * put back on a failure, told once). With replace it becomes the level's loaded map and keeps this placement.
+     */
+    private static ServerSurf.Placed apply(ServerLevel level, ServerPlayer by, String fileName, int group, BspImport.Result r,
+                                           boolean replace, String sha, Saved saved) {
+        // A saved map's zones carry its course in themselves: restored without the rest (a stop part way through
+        // saving the world), they still say whose they are, and their tracks stay practice (Runs.course).
+        List<Zone> zones = saved == null ? r.zones() : r.zones().stream().map(z -> z.withSaved(saved.course())).toList();
+        ServerSurf.Fault fault = SelfTestHooks.take(by, level.dimension());
+        // Self-test: the group a restart without the fix would hand out again, the loaded map's own.
+        Integer loaded = ServerSurf.loadedGroup(level.dimension());
+        int g = fault == ServerSurf.Fault.REUSE && loaded != null ? loaded : group;
+        var m = new ServerSurf.Placement(fileName, g, r.brushes(), r.decor().withGroup(g), zones, r.signs(), r.spawn(), r.spawnYaw(),
+            replace, r.origin(), r.scale(), r.turns(), sha, saved == null ? null : saved.course(), saved == null ? null : saved.rules(), r.anchor());
+        return ServerSurf.place(level, by, m, fault);
     }
 
     /**
@@ -1173,9 +1372,19 @@ public final class SurfCommands {
      * saved copy was made by an older importer or from another version of the file (ServerSurf.refreshStale, at
      * server start). The brush count.
      */
-    static int reimport(ServerLevel level, Path file, double scale, V3 anchor, int turns, String sha) throws IOException {
+    static int reimport(ServerLevel level, Path file, double scale, V3 anchor, int turns) throws IOException {
+        // One name, one file, as a manual load has it.
+        try {
+            net.martipops.surf.core.MapLibrary.installed(file.getParent(), MapFolder.shortName(file.getFileName().toString()));
+        } catch (IllegalArgumentException e) {
+            throw new IOException(e.getMessage(), e);
+        }
         int group = ServerSurf.newGroup();
-        BspImport.Result r = convert(file, scale, anchor, DEFAULT_FILTER, group, new String[] {""}).turned(turns);
-        return apply(level, null, file.getFileName().toString(), group, r, true, sha).size();
+        // One read: the hash kept, the course and the geometry are all this version of the file.
+        MapRead read = read(level.getServer(), file);
+        BspImport.Result r = convert(read, scale, anchor, DEFAULT_FILTER, group, new String[] {""}).turned(turns);
+        ServerSurf.Placed placed = apply(level, null, file.getFileName().toString(), group, r, true, read.sha1(), read.saved());
+        if (placed.refusal() != null) throw new IOException(placed.refusal());
+        return placed.added().size();
     }
 }

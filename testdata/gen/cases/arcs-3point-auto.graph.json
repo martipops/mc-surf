@@ -1,0 +1,8 @@
+{"format": 6, "nodes": [
+  {"id": 1, "at": [0, 70, 0], "kind": "line", "width": 9, "height": 5, "curvature": 0, "segments": 0, "sides": "both", "color": "#5b8fd9"},
+  {"id": 2, "at": [24, 66, 0], "kind": "arc", "width": 9, "height": 5, "curvature": "auto", "segments": 0, "sides": "both", "color": "#5b8fd9"},
+  {"id": 3, "at": [44, 62, 18], "kind": "line", "width": 8, "height": 5, "curvature": 0, "segments": 0, "sides": "both", "color": "#5b8fd9"},
+  {"id": 4, "at": [52, 58, 42], "kind": "arc3", "width": 8, "height": 6, "curvature": 0, "segments": 0, "sides": "both", "color": "#d9a35b"},
+  {"id": 5, "at": [40, 54, 66], "kind": "line", "width": 8, "height": 6, "curvature": 0, "segments": 0, "sides": "both", "color": "#5b8fd9"},
+  {"id": 6, "at": [16, 50, 70], "kind": "line", "width": 8, "height": 6, "curvature": 0, "segments": 0, "sides": "both", "color": "#5b8fd9"}
+], "links": [[1, 2], [2, 3], [3, 4], [4, 5], {"from": 5, "to": 6, "curve": "arc", "bend": "auto", "pieces": 10}]}

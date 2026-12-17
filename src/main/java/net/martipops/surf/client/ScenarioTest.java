@@ -35,6 +35,10 @@ import net.minecraft.core.BlockPos;
  *    map doesn't use, leave the map's zones alone, and time a built course of their own; unloading the map leaves them.
  * 5. Budget refusals in survival: an edit past the brush budget, and a point whose ramp would be, change nothing they
  *    shouldn't (points, links, brushes, items), and Z and Y move only the isolated point and its item.
+ * 6. Ghosts and detours: R mid-run and straight out of the start starts our ghost race again, and at half the server's
+ *    tick rate the race keeps real time (single player); a run
+ *    with a trip to spectator and back no longer counts; a build pause whose run a style change ended resumes without
+ *    a practice note.
  *
  * Each step runs once, then waits (at most its ticks) until what it asked for has come; checks log "ok" or "WRONG".
  */
@@ -47,11 +51,11 @@ final class ScenarioTest {
     private static List<Step> steps;
     private static int at, waited;
     private static boolean started, walking;
-    static boolean rebuildOk = true, editOk = true, bonusOk = true, importOk = true, budgetOk = true;
+    static boolean rebuildOk = true, editOk = true, bonusOk = true, importOk = true, budgetOk = true, detourOk = true;
 
     /** Every leg passed. */
     static boolean ok() {
-        return rebuildOk && editOk && bonusOk && importOk && budgetOk;
+        return rebuildOk && editOk && bonusOk && importOk && budgetOk && detourOk;
     }
 
     /** One tick of the legs; false once they're all done. */
@@ -267,13 +271,14 @@ final class ScenarioTest {
         bonusAfterMain(s);
         importBeside(s);
         budget(s);
+        detours(s);
         s.add(act("end", () -> {
             walking = false;
             mc.setScreen(null);
             player().connection.sendCommand("surf selftest course clear");
             SurfClient.setMode(SurfMode.VANILLA);
-            SelfTest.log("scenarios: rebuild %s, live edit %s, bonus after main %s, import beside %s, budget %s", pass(rebuildOk), pass(editOk),
-                pass(bonusOk), pass(importOk), pass(budgetOk));
+            SelfTest.log("scenarios: rebuild %s, live edit %s, bonus after main %s, import beside %s, budget %s, detours %s", pass(rebuildOk),
+                pass(editOk), pass(bonusOk), pass(importOk), pass(budgetOk), pass(detourOk));
         }));
         return s;
     }
@@ -953,6 +958,185 @@ final class ScenarioTest {
     }
 
     /** 5: a refused in-place edit and a point placed only on its own change nothing else; Z and Y agree. */
+    private static long resetAt;
+
+    /**
+     * 6: ghosts and detours (bug hunt, 2026-12-15). With a run of ours saved, our ghost race is armed in the start; R
+     * mid-run and out of the start at once: the ghosts start again with us (they waited for 10 ticks standing there;
+     * single player, where the race can be read). Then a run with a trip to spectator and back: it no longer counts
+     * (the timer went on from where it froze, and could finish).
+     */
+    private static void detours(List<Step> s) {
+        Runnable fail = () -> detourOk = false;
+        s.add(cmd("gamemode creative"));
+        // Its own floor: the budget leg's tidy-up takes the rebuild leg's away.
+        s.add(cmd(String.format(Locale.ROOT, "fill %d %d %d %d %d %d minecraft:stone", x0 - 3, y0 - 1, z0 - 3, x0 + LONG + FLOOR_PAST, y0 - 1, z0 + 3)));
+        s.add(cmd(course(SHORT)));
+        s.add(waitFor("the short course again", () -> built(SurfClient.course()), SETTLE));
+        s.addAll(run("a run to race", Zone.MAIN));
+        s.add(pause(VERDICT_WAIT));
+        if (singleplayer()) {
+            // The replay leg turns our automatic ghosts off.
+            s.add(cmd("surf autoghost on"));
+            s.add(cmd(course(SHORT)));
+            s.add(act("surf movement in the start", () -> {
+                SurfClient.setMode(SurfMode.SURF);
+                player().getAbilities().flying = false;
+            }));
+            s.add(pause(SETTLE));
+            s.add(doThen("out of the start into a raced run", () -> walking = true,
+                () -> net.martipops.surf.server.Ghosts.raceStart(player().getUUID()) >= 0, SETTLE));
+            s.add(pause(INTO_RUN));
+            s.add(act("R mid-run", () -> {
+                walking = false;
+                resetAt = server().getTickCount();
+                SurfClient.resetRun();
+            }));
+            s.add(waitFor("back in the start", () -> ClientPhysics.timer.state() == RunTimer.State.IN_START, SETTLE));
+            s.add(doThen("straight out again", () -> walking = true, () -> ClientPhysics.timer.state() == RunTimer.State.RUNNING, SETTLE));
+            s.add(pause(INTO_RUN));
+            s.add(check("R and straight out: the ghosts started again with us", () -> {
+                long started = net.martipops.surf.server.Ghosts.raceStart(player().getUUID());
+                SelfTest.log("scenarios: ghost race started at tick %d, R at %d", started, resetAt);
+                return started > resetAt;
+            }, fail));
+            // A lagging server (half its tick rate): the ghosts keep real time, as the run does, not server ticks.
+            s.add(cmd("tick rate " + SLOW_TPS));
+            s.add(act("the race clock and the wall clock", () -> {
+                lagClock = net.martipops.surf.server.Ghosts.raceClock(player().getUUID());
+                lagNanos = System.nanoTime();
+            }));
+            s.add(pause(LAG_TICKS));
+            s.add(check("a lagging server: the ghosts keep real time", () -> {
+                double race = net.martipops.surf.server.Ghosts.raceClock(player().getUUID()) - lagClock;
+                double wall = (System.nanoTime() - lagNanos) / 1e9;
+                SelfTest.log("scenarios: at %d ticks a second, the race clock moved %.2f s in %.2f s", SLOW_TPS, race, wall);
+                return lagClock >= 0 && Math.abs(race - wall) <= wall * LAG_SLACK;
+            }, fail));
+            s.add(cmd("tick rate " + NORMAL_TPS));
+            // A best saved mid-race (the race outdated, rebuilt once not running), then R and straight out: the new
+            // race must be built and armed with the R, not dropped a tick later with the player already gone.
+            s.add(cmd("surf selftest course outdated"));
+            s.add(act("R mid-run, the race outdated", () -> {
+                walking = false;
+                resetAt = server().getTickCount();
+                SurfClient.resetRun();
+            }));
+            s.add(waitFor("back in the start", () -> ClientPhysics.timer.state() == RunTimer.State.IN_START, SETTLE));
+            s.add(doThen("straight out again", () -> walking = true, () -> ClientPhysics.timer.state() == RunTimer.State.RUNNING, SETTLE));
+            s.add(pause(INTO_RUN));
+            s.add(check("a best, R and straight out: a new race started with us", () -> {
+                long started = net.martipops.surf.server.Ghosts.raceStart(player().getUUID());
+                SelfTest.log("scenarios: outdated race, R at %d: new race started at tick %d", resetAt, started);
+                return started > resetAt;
+            }, fail));
+            s.add(act("stop", () -> walking = false));
+            // Armed in the start, then a detour (spectator) that ends outside it: back as a surfer is no exit from the
+            // start, so the race mustn't start (the arm went with the detour).
+            s.add(act("R, to stand armed in the start", () -> SurfClient.resetRun()));
+            s.add(waitFor("our race armed", () -> net.martipops.surf.server.Ghosts.raceArmed(player().getUUID()), SETTLE));
+            s.add(cmd("gamemode spectator"));
+            s.add(waitFor("spectator in the start", () -> player().isSpectator(), SETTLE));
+            s.add(cmd(String.format(Locale.ROOT, "tp @s %d %d %d", x0 + SHORT / 2, y0, z0)));
+            s.add(pause(CMD_TICKS));
+            s.add(cmd("gamemode creative"));
+            s.add(waitFor("back from spectator", () -> !player().isSpectator(), SETTLE));
+            s.add(act("surf movement outside the start", () -> {
+                SurfClient.setMode(SurfMode.SURF);
+                player().getAbilities().flying = false;
+                player().onUpdateAbilities();
+            }));
+            s.add(pause(SETTLE));
+            s.add(check("a detour out of the start: the race didn't start", () -> {
+                long started = net.martipops.surf.server.Ghosts.raceStart(player().getUUID());
+                SelfTest.log("scenarios: after a spectator detour out of the armed start, race %s",
+                    started < 0 ? "not running (ok)" : "STARTED at tick " + started);
+                return started < 0;
+            }, fail));
+        } else {
+            // Multiplayer: our ghosts reach our client (mpcheck's watcher, near us, must get none of them).
+            s.add(cmd("surf autoghost on"));
+            s.add(cmd(course(SHORT)));
+            s.add(act("surf movement in the start", () -> {
+                SurfClient.setMode(SurfMode.SURF);
+                player().getAbilities().flying = false;
+                if (Practice.active()) SurfClient.resetRun();
+            }));
+            s.add(waitFor("our ghost here", () -> ghostsHere() > 0, VERDICT_WAIT));
+            s.add(check("our ghosts reach our client", () -> {
+                SelfTest.log("scenarios: %d ghost(s) of ours on this client", ghostsHere());
+                return ghostsHere() > 0;
+            }, fail));
+            s.add(doThen("out of the start into a raced run", () -> walking = true,
+                () -> ClientPhysics.timer.state() == RunTimer.State.RUNNING, SETTLE));
+            s.add(pause(INTO_RUN));
+            s.add(act("stop", () -> walking = false));
+        }
+        s.add(cmd(course(SHORT)));
+        s.add(act("surf movement for the detour", () -> {
+            SurfClient.setMode(SurfMode.SURF);
+            player().getAbilities().flying = false;
+            if (Practice.active()) SurfClient.resetRun();
+        }));
+        s.add(waitFor("standing in the start for the detour", () -> ClientPhysics.timer.state() == RunTimer.State.IN_START, SETTLE));
+        s.add(doThen("out of the start", () -> walking = true, () -> ClientPhysics.timer.state() == RunTimer.State.RUNNING, SETTLE));
+        s.add(pause(INTO_RUN));
+        s.add(act("to spectator mid-run", () -> {
+            walking = false;
+            player().connection.sendCommand("gamemode spectator");
+        }));
+        s.add(waitFor("spectator", () -> player().isSpectator(), SETTLE));
+        s.add(cmd("gamemode creative"));
+        s.add(waitFor("back from spectator", () -> !player().isSpectator(), SETTLE));
+        s.add(pause(CMD_TICKS));
+        s.add(check("a run with a spectator trip no longer counts", () -> {
+            SelfTest.log("scenarios: after the trip, timer %s at %d steps", ClientPhysics.timer.state(), ClientPhysics.timer.ticks());
+            return ClientPhysics.timer.state() != RunTimer.State.RUNNING;
+        }, fail));
+        // A build pause whose run a style change ended: resuming is no practice (it said so, practice being off).
+        s.add(act("surf movement for the paused run", () -> {
+            SurfClient.setMode(SurfMode.SURF);
+            player().getAbilities().flying = false;
+        }));
+        s.add(cmd(course(SHORT)));
+        s.add(waitFor("standing in the start for the paused run", () -> ClientPhysics.timer.state() == RunTimer.State.IN_START
+            && !Practice.active(), SETTLE));
+        s.add(doThen("out of the start", () -> walking = true, () -> ClientPhysics.timer.state() == RunTimer.State.RUNNING, SETTLE));
+        s.add(pause(INTO_RUN));
+        s.add(act("build pause, then another style", () -> {
+            walking = false;
+            SurfClient.buildMode(Minecraft.getInstance());
+            pausedStyle = SurfClient.style();
+            SurfClient.setStyle(pausedStyle == Style.NORMAL ? Style.SIDEWAYS : Style.NORMAL);
+        }));
+        s.add(pause(CMD_TICKS));
+        s.add(check("resuming after the style change says no practice", () -> {
+            boolean held = ClientPhysics.paused();
+            String msg = Practice.togglePause();
+            SurfClient.setStyle(pausedStyle);
+            SelfTest.log("scenarios: resumed after a style change: \"%s\", practice %s", msg, Practice.active());
+            return held && !Practice.active() && !msg.contains("practice");
+        }, fail));
+    }
+
+    /** Ghost bodies this client was sent (its own race's only). */
+    private static int ghostsHere() {
+        int n = 0;
+        for (net.minecraft.world.entity.Entity e : Minecraft.getInstance().level.entitiesForRendering()) {
+            if (e instanceof net.martipops.surf.server.GhostEntity) n++;
+        }
+        return n;
+    }
+
+    /** The lag check: half the server's tick rate, for this many ticks; the race clock within this share of the wall's. */
+    private static final int SLOW_TPS = 10, NORMAL_TPS = 20, LAG_TICKS = 20;
+    private static final double LAG_SLACK = 0.2;
+    private static double lagClock;
+    private static long lagNanos;
+
+    /** The style before the paused-run check changed it, put back after. */
+    private static Style pausedStyle = Style.NORMAL;
+
     private static void budget(List<Step> s) {
         Runnable fail = () -> budgetOk = false;
         String line = item(LINE), stone = item(SMOOTH_STONE);

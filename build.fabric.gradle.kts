@@ -60,6 +60,9 @@ loom {
             property("mcsurf.perf", System.getenv("SURF_PERF") ?: "false")
             // scripts/play.sh loadtest-26.3: starts of these sizes fail at their last bot (after or inside its join).
             property("mcsurf.loadtest.fail", System.getenv("SURF_LOADTEST_FAIL") ?: "")
+            // scripts/play.sh's self-tests: the server's test-only commands (Platform.SELFTEST_RUN) and self-test hooks
+            // (server/SelfTestHooks) are there.
+            property("mcsurf.selftest", System.getenv("SURF_SELFTEST_SERVER") ?: "false")
         }
         // The multiplayer self-test against that dev server (scripts/play.sh selftest-mp-26.4; SURF_PORT, default 25588,
         // so it never meets the 26.1.2 dev server on 25587).

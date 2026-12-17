@@ -2,7 +2,7 @@
 mod.id = "mcsurf"
 mod.name = "mc-surf"
 mod.license = "GPL-3.0-only"
-mod.version = "0.1.0"
+mod.version = "0.2.0"
 mod.group = "net.martipops.surf"
 
 deps.fabric_loader = "0.20.1"

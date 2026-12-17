@@ -184,7 +184,7 @@ public final class ZoneBuilder {
         Zone o = other.get();
         ServerSurf.removeZones(level, z -> z == o);
         ServerSurf.addZones(level, java.util.List.of(new Zone(o.group(), o.minX(), o.minY(), o.minZ(), o.maxX(), o.maxY(), o.maxZ(), o.destX(),
-            o.destY(), o.destZ(), o.yaw(), o.kind(), free, o.shapes(), o.filter(), o.track())));
+            o.destY(), o.destZ(), o.yaw(), o.kind(), free, o.shapes(), o.filter(), o.track(), o.saved())));
         return "Swapped numbers with checkpoint " + index + " (now " + free + ").";
     }
 

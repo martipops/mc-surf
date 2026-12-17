@@ -2,7 +2,9 @@ package net.martipops.surf.core.gen;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import net.martipops.surf.core.Brush;
 import net.martipops.surf.core.V3;
 
@@ -878,7 +880,12 @@ public final class Generator {
      * Joint.through if it names one, else the one going straightest). Null when nothing joins there.
      */
     static Graph.Link[] pair(Graph g, Node at) {
-        List<Graph.Link> in = g.into(at.id()), out = g.outOf(at.id());
+        return pair(g, at, null);
+    }
+
+    /** pair, with the links gathered (adj), or asking the graph (null). */
+    private static Graph.Link[] pair(Graph g, Node at, Adjacency adj) {
+        List<Graph.Link> in = adj == null ? g.into(at.id()) : adj.into(at.id()), out = adj == null ? g.outOf(at.id()) : adj.outOf(at.id());
         if (in.isEmpty() || out.isEmpty() || in.size() > 1 && out.size() > 1) return null;
         if (in.size() == 1 && out.size() == 1) return new Graph.Link[] {in.get(0), out.get(0)};
         if (in.size() == 1) {
@@ -952,7 +959,7 @@ public final class Generator {
 
     private static int pieces(Node a, Graph.Segment s, Curve c) {
         if (s.pieces() > 0) return s.pieces();
-        if (s.curve() == Node.Kind.LINE && NodeShapes.get(a.shape()) == null && !(c instanceof Smoothed)) return 1;
+        if (c instanceof Straight) return 1;
         return Math.max(1, Math.min(Node.MAX_SEGMENTS, (int) Math.ceil(c.length() / STEP)));
     }
 
@@ -1080,6 +1087,42 @@ public final class Generator {
         return bis.normalized().mul((atStart ? vout : vin).length());
     }
 
+    /** A straight link: one piece is enough. */
+    private record Straight(V3 a, V3 b) implements Curve {
+        @Override
+        public V3 at(double t) {
+            return lerpV(a, b, t);
+        }
+    }
+
+    /** The links into and out of each node, gathered once, so walking a long run of auto arcs stays linear. */
+    private record Adjacency(Map<Long, List<Graph.Link>> in, Map<Long, List<Graph.Link>> out) {
+        static Adjacency of(Graph g) {
+            Map<Long, List<Graph.Link>> in = new HashMap<>(), out = new HashMap<>();
+            for (Graph.Link l : g.links()) {
+                out.computeIfAbsent(l.from(), k -> new ArrayList<>()).add(l);
+                in.computeIfAbsent(l.to(), k -> new ArrayList<>()).add(l);
+            }
+            return new Adjacency(in, out);
+        }
+
+        List<Graph.Link> into(long id) {
+            return in.getOrDefault(id, List.of());
+        }
+
+        List<Graph.Link> outOf(long id) {
+            return out.getOrDefault(id, List.of());
+        }
+    }
+
+    /** Three points this close to a line (twice the triangle's area over the longest side squared) make no circle. */
+    private static final double COLLINEAR = 1e-6;
+    /**
+     * A 3-point circle wider than this many times the three points' longest side is taken as a line: its short arc
+     * is within 1/128 of one, and its long way round (points doubling back) would be a huge detour.
+     */
+    static final double MAX_CIRCLE_SPAN = 16;
+
     /** The link's own curve from a to b (its segment's kind, or a custom shape), before any smoothing. */
     private static Curve rawCurve(Graph g, Node a, Node b) {
         NodeShapes.Shape custom = NodeShapes.get(a.shape());
@@ -1096,9 +1139,11 @@ public final class Generator {
             };
         }
         Graph.Segment seg = g.segment(a.id(), b.id());
+        Curve through = throughArc(g, a, b, seg, null);
+        if (through != null) return through;
         return switch (seg.curve()) {
-            case LINE -> t -> lerpV(a.at(), b.at(), t);
-            case ARC -> arc(a.at(), b.at(), seg.bend());
+            case LINE, ARC3 -> new Straight(a.at(), b.at());
+            case ARC -> arc(a.at(), b.at(), Node.auto(seg.bend()) ? autoBend(g, a, b) : seg.bend());
             case SPLINE -> {
                 V3 p0 = before(g, a, b), p3 = after(g, a, b);
                 V3 p1 = a.at(), p2 = b.at();
@@ -1107,6 +1152,170 @@ public final class Generator {
                 yield t -> hermite(p1, m1, p2, m2, t);
             }
         };
+    }
+
+    /**
+     * The link from a to b as half of a 3-point arc: the circle through a's node before, a and b when a is an ARC3
+     * point, else through a, b and b's node after when b is one (each where that point joins the link to another).
+     * A link with its own segment is half of one only if its curve is ARC3 (then through either end that joins it on).
+     * Straight if the three points make no circle (in a line); null if neither end is such a point. adj: the links
+     * gathered (or null: ask the graph).
+     */
+    private static Curve throughArc(Graph g, Node a, Node b, Graph.Segment seg, Adjacency adj) {
+        Graph.Link l = new Graph.Link(a.id(), b.id());
+        boolean own = g.ownSegment(l);
+        if (own && seg.curve() != Node.Kind.ARC3) return null;
+        V3 other = null;
+        if (own || a.kind() == Node.Kind.ARC3) {
+            Graph.Link[] p = pair(g, a, adj);
+            if (p != null && p[1].equals(l)) other = g.node(p[0].from()).at();
+        }
+        if (other == null && (own || b.kind() == Node.Kind.ARC3)) {
+            Graph.Link[] p = pair(g, b, adj);
+            if (p != null && p[0].equals(l)) other = g.node(p[1].to()).at();
+        }
+        if (other == null) return null;
+        Curve c = circleArc(a.at(), b.at(), other);
+        return c != null ? c : new Straight(a.at(), b.at());
+    }
+
+    /** Whether a link's curve is an arc it settles AUTO (not a custom shape's, nor half of a 3-point arc). */
+    private static boolean autoArc(Graph g, Node a, Node b, Adjacency adj) {
+        Graph.Segment seg = g.segment(a.id(), b.id());
+        return seg.curve() == Node.Kind.ARC && Node.auto(seg.bend()) && NodeShapes.get(a.shape()) == null
+            && throughArc(g, a, b, seg, adj) == null;
+    }
+
+    /**
+     * From a to b round the circle (in plan) through a, b and other, the way that doesn't pass other; the height
+     * goes linearly from a's to b's. Null if the three are in a line (or two are one point), or so nearly that the
+     * circle is wider than MAX_CIRCLE_SPAN times their longest side.
+     */
+    static Curve circleArc(V3 a, V3 b, V3 other) {
+        double bx = b.x - a.x, bz = b.z - a.z, cx = other.x - a.x, cz = other.z - a.z;
+        double d = 2 * (bx * cz - bz * cx);
+        double longest = Math.max(bx * bx + bz * bz, Math.max(cx * cx + cz * cz, (cx - bx) * (cx - bx) + (cz - bz) * (cz - bz)));
+        if (longest < TINY || Math.abs(d) < COLLINEAR * longest) return null;
+        double b2 = bx * bx + bz * bz, c2 = cx * cx + cz * cz;
+        double ux = (cz * b2 - bz * c2) / d, uz = (bx * c2 - cx * b2) / d;
+        V3 centre = new V3(a.x + ux, 0, a.z + uz);
+        double r = Math.hypot(ux, uz);
+        if (r > MAX_CIRCLE_SPAN * Math.sqrt(longest)) return null;
+        double a0 = Math.atan2(a.z - centre.z, a.x - centre.x), a1 = Math.atan2(b.z - centre.z, b.x - centre.x);
+        double ao = Math.atan2(other.z - centre.z, other.x - centre.x);
+        double sweep = wrap(a1 - a0);
+        if (between(a0, wrap(ao - a0), sweep)) sweep = sweep > 0 ? sweep - 2 * Math.PI : sweep + 2 * Math.PI;
+        double s = sweep;
+        return t -> {
+            double ang = a0 + s * t;
+            return new V3(centre.x + r * Math.cos(ang), a.y + (b.y - a.y) * t, centre.z + r * Math.sin(ang));
+        };
+    }
+
+    /**
+     * The bend of an AUTO arc from a to b, settled with the whole run of auto arcs it's in, so neighbouring ones
+     * meet without a corner however long the run. From the fixed ramp before the run: the first arc leaves along the
+     * way that ramp arrives, each next one along the way the last arrives. With nothing fixed before it (the run
+     * starts a chain): back from the fixed ramp after it, each arriving along the way the next one leaves; with
+     * nothing fixed after either, the last turns Node.DEFAULT_CURVATURE. A closed loop of auto arcs: the default.
+     * Past a half circle, a half circle.
+     */
+    private static double autoBend(Graph g, Node a, Node b) {
+        Adjacency adj = Adjacency.of(g);
+        // Back along the run to the ramp before it.
+        java.util.ArrayDeque<Node[]> run = new java.util.ArrayDeque<>();
+        run.addFirst(new Node[] {a, b});
+        java.util.Set<Long> seen = new java.util.HashSet<>();
+        seen.add(a.id());
+        Node from = a, to = b;
+        V3 before = null;
+        while (true) {
+            Graph.Link[] p = pair(g, from, adj);
+            if (p == null || !p[1].equals(new Graph.Link(from.id(), to.id()))) break;
+            Node prev = g.node(p[0].from());
+            if (!autoArc(g, prev, from, adj)) {
+                before = rawCurve(g, prev, from).velocity(1).withY(0);
+                break;
+            }
+            if (!seen.add(prev.id())) return Node.DEFAULT_CURVATURE; // round a loop of auto arcs: nothing fixed
+            run.addFirst(new Node[] {prev, from});
+            to = from;
+            from = prev;
+        }
+        if (before != null && before.lengthSq() > TINY) {
+            V3 way = before;
+            double bend = 0;
+            for (Node[] l : run) {
+                V3 chord = l[1].at().sub(l[0].at()).withY(0);
+                if (chord.lengthSq() < TINY) {
+                    bend = 0;
+                    continue;
+                }
+                bend = bendLeaving(chord, way);
+                way = arriving(chord, bend);
+            }
+            return bend;
+        }
+        // Nothing fixed before: on along the run to the ramp after it, then settle back from there to this link.
+        List<Node[]> ahead = new ArrayList<>();
+        ahead.add(new Node[] {a, b});
+        java.util.Set<Long> seenAhead = new java.util.HashSet<>();
+        seenAhead.add(b.id());
+        from = a;
+        to = b;
+        V3 after = null;
+        while (true) {
+            Graph.Link[] p = pair(g, to, adj);
+            if (p == null || !p[0].equals(new Graph.Link(from.id(), to.id()))) break;
+            Node next = g.node(p[1].to());
+            if (!autoArc(g, to, next, adj)) {
+                V3 out = rawCurve(g, to, next).velocity(0).withY(0);
+                if (out.lengthSq() > TINY) after = out;
+                break;
+            }
+            if (!seenAhead.add(next.id())) return Node.DEFAULT_CURVATURE;
+            ahead.add(new Node[] {to, next});
+            from = to;
+            to = next;
+        }
+        V3 way = after;
+        double bend = Node.DEFAULT_CURVATURE;
+        for (int i = ahead.size() - 1; i >= 0; i--) {
+            V3 chord = ahead.get(i)[1].at().sub(ahead.get(i)[0].at()).withY(0);
+            if (chord.lengthSq() < TINY) {
+                bend = 0;
+                continue;
+            }
+            // An arc is symmetric about its chord: arriving along way is leaving along way mirrored.
+            bend = way == null ? Node.DEFAULT_CURVATURE : -bendLeaving(chord, way);
+            way = leaving(chord, bend);
+        }
+        return bend;
+    }
+
+    /** The way an arc with this bend leaves along its chord: half its turn off the chord (bend = tan(half) / 2). */
+    private static V3 leaving(V3 chord, double bend) {
+        V3 dir = chord.normalized(), right = dir.cross(V3.UP).normalized();
+        double half = 2 * Math.atan(2 * bend);
+        return dir.mul(Math.cos(half)).add(right.mul(Math.sin(half)));
+    }
+
+    /** The way an arc with this bend arrives: its leaving way mirrored in the chord. */
+    private static V3 arriving(V3 chord, double bend) {
+        V3 dir = chord.normalized(), right = dir.cross(V3.UP).normalized();
+        double half = 2 * Math.atan(2 * bend);
+        return dir.mul(Math.cos(half)).sub(right.mul(Math.sin(half)));
+    }
+
+    /**
+     * The arc bend that leaves along way: the angle from the chord to way (positive to the right) is half the arc's
+     * turn, so the bend is tan(angle / 2) / 2, up to a half circle either way.
+     */
+    static double bendLeaving(V3 chord, V3 way) {
+        V3 dir = chord.withY(0).normalized(), right = dir.cross(V3.UP).normalized();
+        double angle = Math.atan2(way.dot(right), way.dot(dir));
+        if (Math.abs(angle) >= Math.PI / 2) return Math.copySign(Node.MAX_CURVATURE, angle);
+        return Math.tan(angle / 2) / 2;
     }
 
     /** The node before a that joins the link from a to b (Generator.pair), else a mirrored away from b. */

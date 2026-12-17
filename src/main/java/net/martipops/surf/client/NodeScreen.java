@@ -43,14 +43,17 @@ public final class NodeScreen extends Screen {
     private static final int PRESETS_PER_ROW = 3;
     /** Scale's step: the size times this (or divided by it), as the quick menu's Bigger and Smaller. */
     private static final double SCALE_STEP = QuickMenu.SCALE_STEP;
-    private static final double SIZE_STEP = 1, CURVE_STEP = 0.05, NUDGE_STEP = 0.5, BANK_STEP = 5, SLOPE_STEP = 1, TENSION_STEP = 0.1;
+    private static final double SIZE_STEP = 1, NUDGE_STEP = 0.5, BANK_STEP = 5, SLOPE_STEP = 1, TENSION_STEP = 0.1;
+    /** An arc's turn step (degrees), and the Auto button's width beside it. */
+    private static final double TURN_STEP = 15;
+    private static final int AUTO_WIDTH = 34;
+    /** A turn this close to a step counts as on it (degrees), so a step from it goes to the next one. */
+    private static final double ON_STEP = 1e-6;
     /** Pieces step on a segment (0 is automatic: about one a block). */
     private static final int PIECES_STEP = 4;
     /** A pipe's steps: wall (blocks), panels round the ring (4 keeps a half and a quarter whole), turning (degrees). */
     private static final double WALL_STEP = 0.25, PIPE_BANK_STEP = Profile.SLOT_STEP;
     private static final int PANELS_STEP = 4;
-    /** Rounding of stepped values (curvature and bend to 0.05, slopes to whole degrees). */
-    private static final double CURVE_GRID = 1 / CURVE_STEP;
 
     enum Tab { POINT, SEGMENT, RAMP, BLOCK }
 
@@ -122,6 +125,9 @@ public final class NodeScreen extends Screen {
         if (mc.screen instanceof NodeScreen s && s.info.id() == info.id()) {
             s.info = info;
             s.rebuildWidgets();
+        } else if (mc.screen instanceof SectionScreen ss && ss.parent().info.id() == info.id()) {
+            // Drawing its section: the point's screen underneath is kept up to date for when it comes back.
+            ss.parent().info = info;
         } else if (wanted) {
             mc.setScreen(new NodeScreen(info));
         }
@@ -215,8 +221,34 @@ public final class NodeScreen extends Screen {
         return Math.max(0, Math.min(Profile.MAX_SLOT, degrees));
     }
 
-    private static double curve(double c) {
-        return Math.max(-Node.MAX_CURVATURE, Math.min(Node.MAX_CURVATURE, Math.round(c * CURVE_GRID) / CURVE_GRID));
+    /**
+     * The bend one turn step from this one (way: 1 more to the right, -1 more to the left), to the next whole step:
+     * an old save's 106 degrees goes to 120 or 105. From auto, from straight.
+     */
+    private static double stepTurn(double bend, int way) {
+        double deg = Node.auto(bend) ? 0 : Node.turnDegrees(bend);
+        double steps = way > 0 ? Math.floor(deg / TURN_STEP + ON_STEP) + 1 : Math.ceil(deg / TURN_STEP - ON_STEP) - 1;
+        return Node.bendFor(steps * TURN_STEP);
+    }
+
+    /**
+     * A turn row: a stepper showing the turn ("90° right", "auto"), or idle when it isn't an arc, and an Auto button
+     * that carries on from the ramp before it.
+     */
+    private void turnRow(int y, double bend, boolean active, String idle, java.util.function.DoubleConsumer set) {
+        int stepperW = valueW() - AUTO_WIDTH - GAP;
+        stepper(valueX(), y, stepperW, active ? Node.turnText(bend) : idle, () -> set.accept(stepTurn(bend, -1)),
+            () -> set.accept(stepTurn(bend, 1)), active);
+        Button auto = Button.builder(Component.literal("Auto"), b -> set.accept(Node.AUTO))
+            .bounds(valueX() + stepperW + GAP, y, AUTO_WIDTH, BUTTON_HEIGHT)
+            .tooltip(Tooltip.create(Component.literal("Turn as far as carries on from the ramp before it, so there's no corner"))).build();
+        auto.active = active && !Node.auto(bend);
+        addRenderableWidget(auto);
+    }
+
+    /** A kind on a button: "Line", "Arc", "Spline", "3-point". */
+    private static String kindButton(Node.Kind k) {
+        return k == Node.Kind.ARC3 ? "3-point" : title(k.name());
     }
 
     @Override
@@ -340,18 +372,18 @@ public final class NodeScreen extends Screen {
     private int segmentTab(int y) {
         label(info.kindLocked() ? "Kind (item)" : "Kind", y);
         Node.Kind[] kinds = Node.Kind.values();
-        int third = (valueW() - 2 * GAP) / kinds.length;
+        int each = (valueW() - (kinds.length - 1) * GAP) / kinds.length;
         for (Node.Kind k : kinds) {
-            Button b = Button.builder(Component.literal(title(k.name())), btn -> change(n -> n.withKind(k)))
-                .bounds(valueX() + k.ordinal() * (third + GAP), y, third, BUTTON_HEIGHT).build();
+            Button b = Button.builder(Component.literal(kindButton(k)), btn -> change(n -> n.becoming(k)))
+                .bounds(valueX() + k.ordinal() * (each + GAP), y, each, BUTTON_HEIGHT).build();
             b.active = !info.kindLocked() && info.kind() != k.ordinal();
+            if (k == Node.Kind.ARC3) b.setTooltip(Tooltip.create(Component.literal("One circle through the points before and after this one")));
             addRenderableWidget(b);
         }
         y += ROW;
         boolean arc = info.kind() == Node.Kind.ARC.ordinal();
-        label("Curve", y);
-        stepper(valueX(), y, valueW(), arc ? String.format(Locale.ROOT, "%.2f", info.curvature()) : "(arcs)",
-            () -> change(n -> n.withCurvature(curve(n.curvature() - CURVE_STEP))), () -> change(n -> n.withCurvature(curve(n.curvature() + CURVE_STEP))), arc);
+        label("Turn", y);
+        turnRow(y, info.curvature(), arc, "(arcs)", c -> change(n -> n.withCurvature(c)));
         y += ROW;
         // Shape: a click steps through the kind's own path and the shapes other mods added on the server.
         label("Shape", y);
@@ -380,23 +412,24 @@ public final class NodeScreen extends Screen {
         y += ROW;
         // Follow (the point's kind) or a curve of its own.
         label("Curve", y);
-        int quarter = (valueW() - 3 * GAP) / 4;
+        int curveW = (valueW() - kinds.length * GAP) / (kinds.length + 1);
         Button follow = Button.builder(Component.literal("Point's"), btn -> segment(s, false, s.curve(), s.bend(), s.pieces()))
-            .bounds(valueX(), y, quarter, BUTTON_HEIGHT).tooltip(Tooltip.create(Component.literal("Follow the point's kind and curve"))).build();
+            .bounds(valueX(), y, curveW, BUTTON_HEIGHT).tooltip(Tooltip.create(Component.literal("Follow the point's kind and curve"))).build();
         follow.active = s.own();
         addRenderableWidget(follow);
+        Node.Kind now = s.curve() >= 0 && s.curve() < kinds.length ? kinds[s.curve()] : Node.Kind.LINE;
         for (Node.Kind k : kinds) {
-            Button b = Button.builder(Component.literal(title(k.name())), btn -> segment(s, true, k.ordinal(), s.bend(), s.pieces()))
-                .bounds(valueX() + (k.ordinal() + 1) * (quarter + GAP), y, quarter, BUTTON_HEIGHT).build();
+            Button b = Button.builder(Component.literal(kindButton(k)),
+                    btn -> segment(s, true, k.ordinal(), Node.curvatureBecoming(now, k, s.bend()), s.pieces()))
+                .bounds(valueX() + (k.ordinal() + 1) * (curveW + GAP), y, curveW, BUTTON_HEIGHT).build();
             b.active = !(s.own() && s.curve() == k.ordinal());
+            if (k == Node.Kind.ARC3) b.setTooltip(Tooltip.create(Component.literal("One circle with the next or previous link")));
             addRenderableWidget(b);
         }
         y += ROW;
         boolean bends = s.own() && s.curve() == Node.Kind.ARC.ordinal();
-        label("Bend", y);
-        stepper(valueX(), y, valueW(), bends ? String.format(Locale.ROOT, "%.2f %s", Math.abs(s.bend()), s.bend() >= 0 ? "right" : "left") : "(own arc)",
-            () -> segment(s, true, s.curve(), curve(s.bend() - CURVE_STEP), s.pieces()), () -> segment(s, true, s.curve(), curve(s.bend() + CURVE_STEP), s.pieces()),
-            bends);
+        label("Turn", y);
+        turnRow(y, s.bend(), bends, "(own arc)", b -> segment(s, true, s.curve(), b, s.pieces()));
         y += ROW;
         label("Pieces", y);
         stepper(valueX(), y, valueW(), s.pieces() == 0 ? "auto" : Integer.toString(s.pieces()),
@@ -426,6 +459,15 @@ public final class NodeScreen extends Screen {
             addRenderableWidget(b);
         }
         y += ROW;
+        if (prof.type() == Profile.Type.DRAWN) {
+            // The section is drawn on a screen of its own.
+            label("Section", y);
+            int corners = prof.section().points().size();
+            addRenderableWidget(Button.builder(Component.literal("Draw (" + corners + " corners, " + (prof.section().closed() ? "closed" : "open") + ")"),
+                btn -> drawSection()).bounds(valueX(), y, valueW(), BUTTON_HEIGHT)
+                .tooltip(Tooltip.create(Component.literal("Drag its corners on a grid, start from a circle, box, drop or V"))).build());
+            y += ROW;
+        }
         if (prof.pipe()) {
             label("Wall", y);
             stepper(valueX(), y, valueW(), trim(prof.wall()) + (prof.wall() == 1 ? " block" : " blocks"),
@@ -524,6 +566,23 @@ public final class NodeScreen extends Screen {
         return y;
     }
 
+    /** "Ramp point 3", or the defaults': the title of this screen and of the section screen. */
+    private String pointName() {
+        return onDefaults() ? "Defaults for new ramps" : String.format(Locale.ROOT, "Ramp point %d", info.id());
+    }
+
+    /** Opens the section screen on the shown point, if it's drawn (its Section row; the self-test uses it too). */
+    static void drawSection() {
+        if (Minecraft.getInstance().screen instanceof NodeScreen s && s.info.profile().profile().type() == Profile.Type.DRAWN) {
+            Minecraft.getInstance().setScreen(new SectionScreen(s, s.pointName(), node(s.info)));
+        }
+    }
+
+    /** The section screen's Done: the point gets the drawn section, as one change. */
+    void drawn(net.martipops.surf.core.gen.Section s) {
+        change(n -> n.withProfile(n.profile().withSection(s)));
+    }
+
     /** This node with the copied one's settings (its own place kept, and its kind if that's locked). */
     private Node pasted(Node n, SurfNet.NodeInfo c) {
         Node from = node(c);
@@ -602,8 +661,7 @@ public final class NodeScreen extends Screen {
     public void extractRenderState(GuiGraphicsExtractor g, int mouseX, int mouseY, float a) {
         super.extractRenderState(g, mouseX, mouseY, a);
         Node n = node(info);
-        g.text(font, onDefaults() ? "Defaults for new ramps (no point here)" : String.format(Locale.ROOT, "Ramp point %d", info.id()), PANEL_LEFT, TITLE_Y,
-            TEXT_COLOUR);
+        g.text(font, onDefaults() ? "Defaults for new ramps (no point here)" : pointName(), PANEL_LEFT, TITLE_Y, TEXT_COLOUR);
         for (int i = 0; i < labels.size(); i++) g.text(font, labels.get(i), PANEL_LEFT, labelY.get(i) + (BUTTON_HEIGHT - font.lineHeight) / 2 + 1, TEXT_COLOUR);
         crossSection(g, n);
         if (tab == Tab.BLOCK) swatches(g);

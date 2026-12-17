@@ -22,9 +22,9 @@ tasks.test {
     useJUnitPlatform()
     maxHeapSize = "512m"
     // The rampbug finder's settings (RampbugFuzzTest; pipe.trace: PipeRampbugTest's speed run; bore.stars, bore.seed:
-    // SectionTest's random banked stars), passed through from -D on the Gradle command line (through providers, so
+    // SectionTest's random banked stars; pilot.trace: TutorialPilotTest's run), passed through from -D on the Gradle command line (through providers, so
     // the configuration cache sees them change).
-    for (p in listOf("rampfuzz.runs", "rampfuzz.seed", "rampfuzz.replay", "rampfuzz.css", "pipe.trace", "bore.stars", "bore.seed")) {
+    for (p in listOf("rampfuzz.runs", "rampfuzz.seed", "rampfuzz.replay", "rampfuzz.css", "pipe.trace", "bore.stars", "bore.seed", "pilot.trace")) {
         providers.systemProperty(p).orNull?.let { systemProperty(p, it) }
     }
 }

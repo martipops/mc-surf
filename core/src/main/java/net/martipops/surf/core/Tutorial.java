@@ -19,16 +19,17 @@ public final class Tutorial {
     private static final float EAST = -90;
     private static final int FLOOR = 0x9A9A9A, START = 0x6FB86F, RAMP_A = 0x5B8FD9, RAMP_B = 0xD98F5B, PAD = 0x8FBF8F, END = 0xE0C050;
 
+    // The layout, package-visible for TutorialPilot.
     // The start floor (strafe stage), top at y 0.
-    private static final double FLOOR_X0 = -4, FLOOR_X1 = 40, HALF_WIDTH = 6;
+    static final double FLOOR_X0 = -4, FLOOR_X1 = 40, HALF_WIDTH = 6;
     // Ramp 1: its left slope lies under the path (ridge at z 4), so dropping off the floor lands on it.
-    private static final double R1_X0 = 44, R1_X1 = 104, R1_Y0 = -14, R1_Y1 = -6, R1_Z0 = -2, R1_Z1 = 10;
+    static final double R1_X0 = 44, R1_X1 = 104, R1_Y0 = -14, R1_Y1 = -6, R1_Z0 = -2, R1_Z1 = 10;
     // Ramp 2, further along, lower and to the right: reached by a transfer.
-    private static final double R2_X0 = 110, R2_X1 = 170, R2_Y0 = -20, R2_Y1 = -12, R2_Z0 = 6, R2_Z1 = 18;
+    static final double R2_X0 = 110, R2_X1 = 170, R2_Y0 = -20, R2_Y1 = -12, R2_Z0 = 6, R2_Z1 = 18;
     // Bhop pads and the end platform, tops at PAD_TOP.
-    private static final double PAD_TOP = -24, PAD_Z0 = 2, PAD_Z1 = 22;
-    private static final double[][] PADS = {{176, 196}, {200, 212}, {216, 228}, {232, 244}};
-    private static final double END_X0 = 248, END_X1 = 262;
+    static final double PAD_TOP = -24, PAD_Z0 = 2, PAD_Z1 = 22;
+    static final double[][] PADS = {{176, 196}, {200, 212}, {216, 228}, {232, 244}};
+    static final double END_X0 = 248, END_X1 = 262;
     /** Fall catches: a layer this far under everything. */
     private static final double CATCH_Y0 = -50, CATCH_Y1 = -35, CATCH_HALF_WIDTH = 40;
     private static final double ZONE_HEIGHT = 4, CP_DEPTH = 4, SLAB = 1;

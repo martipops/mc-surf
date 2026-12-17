@@ -51,7 +51,7 @@ final class GenCommands {
         for (Node.Kind k : Node.Kind.values()) {
             String name = k.name().toLowerCase(Locale.ROOT);
             node.then(Commands.literal(name).executes(c -> node(c.getSource(), k)));
-            kind.then(Commands.literal(name).executes(c -> set(c.getSource(), n -> n.withKind(k))));
+            kind.then(Commands.literal(name).executes(c -> set(c.getSource(), n -> n.becoming(k))));
         }
         for (Node.Sides s : Node.Sides.values()) {
             sides.then(Commands.literal(s.name().toLowerCase(Locale.ROOT)).executes(c -> set(c.getSource(), n -> n.withSides(s))));
@@ -74,6 +74,11 @@ final class GenCommands {
                     .executes(c -> set(c.getSource(), n -> n.withSize(n.width(), DoubleArgumentType.getDouble(c, "blocks"))))))
                 .then(Commands.literal("curvature").then(Commands.argument("c", DoubleArgumentType.doubleArg(-Node.MAX_CURVATURE, Node.MAX_CURVATURE))
                     .executes(c -> set(c.getSource(), n -> n.withCurvature(DoubleArgumentType.getDouble(c, "c"))))))
+                // An arc's turn in degrees (positive: right), or auto: carrying on from the ramp before it.
+                .then(Commands.literal("turn")
+                    .then(Commands.literal("auto").executes(c -> set(c.getSource(), n -> n.withCurvature(Node.AUTO))))
+                    .then(Commands.argument("degrees", DoubleArgumentType.doubleArg(-Node.MAX_TURN_DEGREES, Node.MAX_TURN_DEGREES))
+                        .executes(c -> set(c.getSource(), n -> n.withCurvature(Node.bendFor(DoubleArgumentType.getDouble(c, "degrees")))))))
                 .then(Commands.literal("texture").then(Commands.argument("block", StringArgumentType.greedyString())
                     .suggests(net.martipops.surf.Suggest.of(java.util.stream.Stream.concat(java.util.stream.Stream.of("colour"),
                         net.martipops.surf.core.gen.Palette.TEXTURES.stream().map(net.martipops.surf.core.gen.Palette::name)).toList()))
@@ -138,8 +143,8 @@ final class GenCommands {
         Graph g = Generators.graph(level.dimension());
         Node from = currentNode(p);
         long id = g.newId();
-        Node n = from == null ? Node.at(id, feet(p), kind == null ? Node.Kind.LINE : kind)
-            : Node.at(id, feet(p), kind == null ? from.kind() : kind).styledLike(from);
+        Node n = (from == null ? Node.at(id, feet(p), kind == null ? Node.Kind.LINE : kind)
+            : Node.at(id, feet(p), kind == null ? from.kind() : kind).styledLike(from)).placedAfter(from);
         if (from != null && from.at().sub(n.at()).length() < SNAP) return fail(src, "Too close to node " + from.id() + ": move along first.");
         try {
             Generators.put(level, n);
@@ -235,9 +240,9 @@ final class GenCommands {
     }
 
     private static String describe(Node n) {
-        String s = String.format(Locale.ROOT, "%s, %s wide, %s high, %.0f degrees%s", n.kind().name().toLowerCase(Locale.ROOT), trim(n.width()),
+        String s = String.format(Locale.ROOT, "%s, %s wide, %s high, %.0f degrees%s", n.kind().label(), trim(n.width()),
             trim(n.height()), n.slopeDegrees(), n.surfable() ? "" : " - too flat to surf, you'd stand on it");
-        if (n.kind() == Node.Kind.ARC) s += ", curvature " + trim(n.curvature());
+        if (n.kind() == Node.Kind.ARC) s += ", " + turn(n.curvature());
         if (n.sides() != Node.Sides.BOTH) s += ", " + n.sides().name().toLowerCase(Locale.ROOT) + " side only";
         if (n.segments() > 0) s += ", " + n.segments() + " pieces";
         if (!n.texture().isEmpty()) s += ", " + net.martipops.surf.core.gen.Palette.name(n.texture());
@@ -252,6 +257,11 @@ final class GenCommands {
 
     private static String trim(double v) {
         return v == Math.rint(v) ? Long.toString((long) v) : Double.toString(v);
+    }
+
+    /** An arc's turn: "turns auto", "turns 90° right" (and its bend, as curvature takes it). */
+    private static String turn(double curvature) {
+        return "turns " + Node.turnText(curvature) + (Node.auto(curvature) ? "" : " (curvature " + trim(curvature) + ")");
     }
 
     private static int none(CommandSourceStack src) {

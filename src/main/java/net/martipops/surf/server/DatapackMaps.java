@@ -2,15 +2,11 @@ package net.martipops.surf.server;
 
 import java.io.IOException;
 import java.io.Reader;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
-import java.util.ArrayList;
 import java.util.LinkedHashMap;
-import java.util.List;
 import java.util.Map;
 import net.martipops.surf.SurfMod;
+import net.martipops.surf.core.DatapackCopies;
 import net.martipops.surf.core.MapFolder;
 import net.martipops.surf.core.SurfMap;
 import net.minecraft.resources.Identifier;
@@ -26,9 +22,6 @@ import net.minecraft.server.packs.resources.ResourceManager;
  */
 public final class DatapackMaps {
     static final String PATH = SurfMod.ID + "/maps";
-    /** The copies made last time, one file name a line, in the maps folder. */
-    private static final String RECORD = ".datapack-maps";
-    private static final String PARTIAL = ".partial";
     private static final int MAX_MAP_CHARS = 64 << 20;
 
     private static ResourceManager synced;
@@ -53,30 +46,19 @@ public final class DatapackMaps {
                     b.append(buf, 0, n);
                     if (b.length() > MAX_MAP_CHARS) throw new IOException("too large");
                 }
-                SurfMap.parse(b.toString()); // a broken map is reported here, not copied
+                SurfMap.parseLegacy(b.toString()); // a broken map (or a saved one, not loadable yet) is reported here, not copied
                 want.put(file, b.toString());
             } catch (IOException | IllegalArgumentException ex) {
                 SurfMod.LOG.warn("Datapack map {} not used: {}", id, ex.getMessage());
             }
         }
-        Path record = dir.resolve(RECORD);
-        List<String> before = new ArrayList<>();
         try {
-            if (Files.isRegularFile(record)) before.addAll(Files.readAllLines(record, StandardCharsets.UTF_8));
-            for (String old : before) {
-                if (!want.containsKey(old) && MapFolder.isSurfMap(old) && !old.contains("/") && !old.contains("\\")) {
-                    Files.deleteIfExists(dir.resolve(old));
-                }
+            // Under the maps folder's lock (publish, trust and take out hold it too), with the index as it is then.
+            DatapackCopies.Result r = DraftSaves.store(server).locked(() -> DatapackCopies.write(dir, want, MapPublishing.library(server).index()));
+            for (String f : r.refused()) {
+                SurfMod.LOG.warn("Datapack map {} not used: the maps folder has a map of that name that no datapack put there", f);
             }
-            for (Map.Entry<String, String> e : want.entrySet()) {
-                Path out = dir.resolve(e.getKey());
-                if (Files.isRegularFile(out) && Files.readString(out, StandardCharsets.UTF_8).equals(e.getValue())) continue;
-                Path tmp = dir.resolve(e.getKey() + PARTIAL);
-                Files.writeString(tmp, e.getValue(), StandardCharsets.UTF_8);
-                Files.move(tmp, out, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
-            }
-            Files.write(record, want.keySet(), StandardCharsets.UTF_8);
-            if (!want.isEmpty() || !before.isEmpty()) SurfMod.LOG.info("Datapack maps: {}", want.isEmpty() ? "none" : String.join(", ", want.keySet()));
+            if (!r.copied().isEmpty() || r.hadBefore()) SurfMod.LOG.info("Datapack maps: {}", r.copied().isEmpty() ? "none" : String.join(", ", r.copied()));
         } catch (IOException e) {
             SurfMod.LOG.warn("Can't copy datapack maps into {}: {}", dir, e.toString());
         }

@@ -80,9 +80,13 @@ final class Practice {
     /** The pause key: freeze in place (practice), or resume from where it froze. The message to show. */
     static String togglePause() {
         if (ClientPhysics.paused()) {
-            boolean run = ClientPhysics.runHeld();
+            boolean run = ClientPhysics.runHeld(), lost = ClientPhysics.heldRunLost();
             ClientPhysics.resume();
-            return run ? "Run resumed where it paused (not ranked: you built during it)" : "Resumed (practice: the timer is off until you reset)";
+            if (run) return "Run resumed where it paused (not ranked: you built during it)";
+            // A build pause's run that ended meanwhile (a style or physics change, the server): no practice, the
+            // timer simply starts again from a start.
+            if (lost && !active) return "Resumed: the paused run ended meanwhile (a style or physics change); the timer starts again from a start";
+            return "Resumed (practice: the timer is off until you reset)";
         }
         if (!ClientPhysics.pause()) return "Pause works in surf or bhop movement (press V)";
         active = true;

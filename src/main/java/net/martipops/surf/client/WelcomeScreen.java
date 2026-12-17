@@ -37,7 +37,7 @@ public final class WelcomeScreen extends Screen {
             new String[] {"", ""},
             new String[] {"Keys", "h"},
             new String[] {key(SurfClient.MODE_KEY) + ": movement mode (Vanilla, Surf, Bhop)", ""},
-            new String[] {key(SurfClient.MAPS_KEY) + ": map menu, pick a map to load", ""},
+            new String[] {key(SurfClient.MAPS_KEY) + ": map menu (new? load surf_tutorial)", ""},
             new String[] {key(SurfClient.RESET_KEY) + ": back to the start", ""},
             new String[] {"", ""},
             new String[] {"How to surf", "h"},

@@ -24,7 +24,8 @@ final class SelfTest {
     private static final String MAP = System.getProperty("mcsurf.selftest.map", "");
     /** A watcher client (-Dmcsurf.watch=SurfDev) only logs how it sees that player move, for the multiplayer check. */
     private static final String WATCH = System.getProperty("mcsurf.watch", "");
-    private static final int WATCH_TICKS = 20 * 150;
+    /** The longest watch (the surfer's whole self-test, scenario legs included); it ends sooner once they leave. */
+    private static final int WATCH_TICKS = 20 * 60 * 30;
     private static final double TICKS_PER_SECOND = 20;
     private static final int IMPORT_WAIT = 120;
     /**
@@ -168,7 +169,13 @@ final class SelfTest {
      * leaves the player): the schedule holds at SCENARIOS while they run, each step waiting for what it asked for.
      */
     private static final int SCENARIOS = BP_SETTLED + 4;
-    private static final int END = SCENARIOS + 1;
+    /** Then the map drafts leg (DraftTest, maps plan M1): the schedule holds at DRAFTS while it runs. */
+    private static final int DRAFTS = SCENARIOS + 1;
+    /** Then the map signs leg (SignsTest, bug hunt 2): the schedule holds at SIGNS while it runs. */
+    private static final int SIGNS = DRAFTS + 1;
+    /** Then the claims leg (ClaimsTest, bug hunt 2): the schedule holds at CLAIMS while it runs. */
+    private static final int CLAIMS = SIGNS + 1;
+    private static final int END = CLAIMS + 1;
     private static boolean rbFixedOk, rbCssOk, rbGapOk;
     private static long rbFixesFrom;
     private static int rbEventsFrom;
@@ -198,6 +205,7 @@ final class SelfTest {
     /** The scripted input, or null to read the keys. */
     static MoveInput override(LocalPlayer p) {
         if (!ON) return null;
+        if (Media.ON) return Media.override(p);
         if (!PERSIST.isEmpty()) {
             if (!PERSIST_CHECK.equals(PERSIST) || ticks < PERSIST_SURF || ticks >= PERSIST_SURF_END) return null;
             // Along +X on the ramp's +Z slope: hold A (into the ramp) while sliding down it, as in the main surf check.
@@ -210,6 +218,9 @@ final class SelfTest {
         // The scenario legs walk while they say so (the schedule holds a tick under SCENARIOS between its ticks).
         MoveInput scenario = ScenarioTest.input();
         if (scenario != null) return scenario;
+        // The drafts leg's run on the published map: the surf leg's input, while it says so.
+        MoveInput drafts = DraftTest.input();
+        if (drafts != null) return drafts;
         if (ticks >= SURF_FROM && ticks < SURF_TO) {
             // Facing +X along the ramp; its ridge is on the left. Hold A (into the ramp) while sliding down it,
             // let go while climbing: what a surfer does to stay at one height.
@@ -249,7 +260,7 @@ final class SelfTest {
     private static final long QUIT_GRACE_MS = 30_000;
 
     /** Closes the game; single player has been seen to hang while closing, so a backstop ends the process. */
-    private static void quit(Minecraft mc) {
+    static void quit(Minecraft mc) {
         Thread backstop = new Thread(() -> {
             try {
                 Thread.sleep(QUIT_GRACE_MS);
@@ -354,6 +365,10 @@ final class SelfTest {
             ghostVideo(mc);
             return;
         }
+        if (Media.ON) {
+            Media.tick(mc, ticks);
+            return;
+        }
         // Creative first: the ghost video leaves SurfDev a spectator in the dev server's world, and a spectator's
         // movement is never ours (every movement check then reads zero).
         if (ticks == 1) p.connection.sendCommand("gamemode creative");
@@ -363,7 +378,8 @@ final class SelfTest {
             net.martipops.surf.api.SurfApi.onFinish(f -> apiFinish = f);
         }
         if (!PERSIST.isEmpty()) {
-            persistPhase(mc, p);
+            // Its own schedule, with holds as the main one (the draft's save is waited on).
+            if (!held(mc)) persistPhase(mc, p);
             return;
         }
         if (!BOARDS.isEmpty()) {
@@ -489,22 +505,41 @@ final class SelfTest {
         rampbugCheck(mc, p, RB_FIXED, false);
         rampbugCheck(mc, p, RB_CSS, true);
         gapCheck(mc, p);
-        if (ticks == SCENARIOS && ScenarioTest.tick(mc, p)) {
+        // Not in the load test: the scenario legs start with /surf clear, which takes the built course's saved runs
+        // with it, and the bots replay the surf leg's (selftest-mp-26.3 runs the legs on that node).
+        if (ticks == SCENARIOS && LOADTEST) log("scenarios: not run in the load test (they'd clear the run the bots replay)");
+        if (ticks == SCENARIOS && !LOADTEST && ScenarioTest.tick(mc, p)) {
+            ticks--;
+            return;
+        }
+        // Not in the load test either: the drafts leg loads its published map with /surf clear first, which takes the
+        // surf leg's saved run (the one the bots replay) with the built course.
+        if (ticks == DRAFTS && LOADTEST) log("drafts: not run in the load test (its /surf clear takes the run the bots replay)");
+        if (ticks == DRAFTS && !LOADTEST && DraftTest.tick(mc, p, MAP)) {
+            ticks--;
+            return;
+        }
+        if (ticks == SIGNS && SignsTest.tick(mc, p)) {
+            ticks--;
+            return;
+        }
+        if (ticks == CLAIMS && ClaimsTest.tick(mc, p)) {
             ticks--;
             return;
         }
         if (ticks == END) {
             boolean surfOk = surfOnRamp > surfTicks * 0.8 && surfAlong > SURF_ENTRY_SPEED * 0.85;
             boolean bhopOk = groundMaxSpeed > 280;
-            String maps = MAP.isEmpty() ? "" : ", maps " + (mapsListed > 0 && mapBrushes > 0 && spawnAgrees && reloadAgrees && placeOk ? "PASS" : "FAIL");
-            log("RESULT surf %s, bhop %s, tool %s, timer %s, spline %s, replay %s, practice %s, styles %s, gen %s, blocks %s, panel %s, zones %s, scaffold %s, cost %s, api %s, keys %s, bonus %s, push %s, check %s, history %s, viewer %s, pause %s, checkpoints %s, defaults %s, rampbug %s, pipes %s, buildpause %s, scenarios %s%s",
+            String maps = MAP.isEmpty() ? "" : ", maps " + (mapsListed > 0 && mapBrushes > 0 && spawnAgrees && reloadAgrees && placeOk && ghostLoadOk ? "PASS" : "FAIL");
+            log("RESULT surf %s, bhop %s, tool %s, timer %s, spline %s, replay %s, practice %s, styles %s, gen %s, blocks %s, panel %s, zones %s, scaffold %s, cost %s, api %s, keys %s, bonus %s, push %s, check %s, history %s, viewer %s, pause %s, checkpoints %s, defaults %s, rampbug %s, pipes %s, buildpause %s, scenarios %s, drafts %s, signs %s, claims %s%s",
                 surfOk ? "PASS" : "FAIL",
                 bhopOk ? "PASS" : "FAIL", toolOk ? "PASS" : "FAIL", timerOk ? "PASS" : "FAIL", splineOk ? "PASS" : "FAIL", replayOk ? "PASS" : "FAIL",
                 practiceOk ? "PASS" : "FAIL", boardOk && styleOk && rulesOk ? "PASS" : "FAIL", genOk ? "PASS" : "FAIL", blockOk ? "PASS" : "FAIL",
                 panelOk ? "PASS" : "FAIL", zoneOk ? "PASS" : "FAIL", scaffoldOk ? "PASS" : "FAIL", costOk && costPoint != net.martipops.surf.net.SurfNet.NodeInfo.NO_NODE ? "PASS" : "FAIL", apiOk ? "PASS" : "FAIL", keysOk ? "PASS" : "FAIL", bonusOk ? "PASS" : "FAIL", pushOk ? "PASS" : "FAIL", cheatOk ? "PASS" : "FAIL",
                 historyOk ? "PASS" : "FAIL", viewerOk ? "PASS" : "FAIL", pauseOk ? "PASS" : "FAIL", checkpointsOk ? "PASS" : "FAIL",
                 defaultsOk && defaultsBefore != null ? "PASS" : "FAIL", rbFixedOk && rbCssOk && rbGapOk ? "PASS" : "FAIL",
-                pipesOk && defaultsBefore != null ? "PASS" : "FAIL", buildPauseOk ? "PASS" : "FAIL", ScenarioTest.ok() ? "PASS" : "FAIL", maps);
+                pipesOk && defaultsBefore != null ? "PASS" : "FAIL", buildPauseOk ? "PASS" : "FAIL", ScenarioTest.ok() ? "PASS" : "FAIL", DraftTest.ok ? "PASS" : "FAIL",
+                SignsTest.ok ? "PASS" : "FAIL", ClaimsTest.ok ? "PASS" : "FAIL", maps);
             SurfClient.setMode(SurfMode.VANILLA);
             // The load test leg (play.sh loadtest-26.3) runs after the result, on a dev server only.
             if (!LOADTEST || mc.getSingleplayerServer() != null) quit(mc);
@@ -1220,8 +1255,25 @@ final class SelfTest {
         }
     }
 
+    /**
+     * The build pause leg's waits on the server (a busy one answers late): before each walk out of the start, the
+     * player standing in it with a run to time (an R landed, practice over); before each hold, the run going; after
+     * a /gamemode creative, the run held. On fixed ticks, a late R left practice on, and the hold froze no run (MP,
+     * load average 11: "refused creative ... NOT HELD", passed on a rerun). A wait that never ends still fails its
+     * check.
+     */
+    private static void buildPauseWaits() {
+        java.util.function.BooleanSupplier inStart = () -> ClientPhysics.timer.state() == RunTimer.State.IN_START && !Practice.active()
+            && !Practice.resetPending();
+        java.util.function.BooleanSupplier running = () -> ClientPhysics.timer.state() == RunTimer.State.RUNNING;
+        for (int go : new int[] {BP_GO, BP_GO2, BP_GO3}) if (ticks == go - 1) holdUntil("in the start, a run to time", inStart);
+        for (int freeze : new int[] {BP_HOLD, BP_CREATIVE, BP_ASK}) if (ticks == freeze - 1) holdUntil("the run going", running);
+        if (ticks == BP_HELD - 1) holdUntil("the run held by /gamemode creative", ClientPhysics::runHeld);
+    }
+
     /** The build pause leg (see BP_AT): hold a run, fly off, go on from exactly where it froze, finish unranked. */
     private static void buildPauseCheck(Minecraft mc, LocalPlayer p) {
+        buildPauseWaits();
         if (ticks == BP_AT) {
             mc.setScreen(null);
             SurfClient.setMode(SurfMode.SURF);
@@ -1749,6 +1801,55 @@ final class SelfTest {
     /** Blocks the placement self-test moves the outline up. */
     private static final int PLACE_UP = 7;
     private static boolean placeOk;
+
+    /**
+     * /surf ghost with a good replay and a missing one (single player, on the loaded map): the load fails, and no
+     * ghost body may stay behind (one was spawned for the first before the second failed). Between the place steps.
+     */
+    private static final int GHOST_FAIL_AT = PLACE_START + 5, GHOST_FAIL_SEEN = GHOST_FAIL_AT + 20;
+    private static final String NO_SUCH_REPLAY = "mcsurf_selftest_no_such_replay", GHOST_FAIL_RUN = "mcsurf_selftest_ghost_load";
+    /** Frames in the ghost load's own replay (a short line along x, from frame 0). */
+    private static final int GHOST_FAIL_FRAMES = 20;
+    private static boolean ghostLoadOk = true;
+    private static String ghostLoadRun;
+
+    private static void ghostLoadCheck(Minecraft mc, LocalPlayer p, int look) {
+        if (mc.getSingleplayerServer() == null) return;
+        if (look == GHOST_FAIL_AT) {
+            // No run is saved yet this early: a small one of our own, written to the replays folder (and removed after).
+            java.nio.file.Path dir = net.martipops.surf.server.Ghosts.dir(mc.getSingleplayerServer());
+            ghostLoadRun = GHOST_FAIL_RUN + net.martipops.surf.core.replay.RunReplay.EXTENSION;
+            try {
+                var h = new net.martipops.surf.core.replay.RunReplay.Header(MAP, "", "SelfTest", p.getUUID(), System.currentTimeMillis(), "surf",
+                    "normal", TICKS_PER_SECOND, 0, GHOST_FAIL_FRAMES - 1, 0);
+                List<net.martipops.surf.core.replay.RunReplay.Frame> frames = new java.util.ArrayList<>();
+                for (int i = 0; i < GHOST_FAIL_FRAMES; i++) frames.add(new net.martipops.surf.core.replay.RunReplay.Frame(i, 0, 0, 0, 0, 0));
+                java.nio.file.Files.createDirectories(dir);
+                java.nio.file.Files.write(dir.resolve(ghostLoadRun), new net.martipops.surf.core.replay.RunReplay(h, frames, List.of()).encode());
+            } catch (java.io.IOException | RuntimeException e) {
+                log("maps: couldn't write the ghost load's replay: %s", e);
+                ghostLoadRun = null;
+            }
+            p.connection.sendCommand("surf ghost stop");
+            if (ghostLoadRun != null) p.connection.sendCommand("surf ghost " + ghostLoadRun + " " + NO_SUCH_REPLAY);
+        }
+        if (look == GHOST_FAIL_SEEN) {
+            int bodies = 0;
+            for (net.minecraft.world.entity.Entity e : mc.level.entitiesForRendering()) {
+                if (e instanceof net.martipops.surf.server.GhostEntity) bodies++;
+            }
+            ghostLoadOk = ghostLoadRun != null && bodies == 0;
+            if (ghostLoadRun != null) {
+                try {
+                    java.nio.file.Files.deleteIfExists(net.martipops.surf.server.Ghosts.dir(mc.getSingleplayerServer()).resolve(ghostLoadRun));
+                } catch (java.io.IOException e) {
+                    log("maps: couldn't remove %s: %s", ghostLoadRun, e);
+                }
+            }
+            log("maps: /surf ghost with %s and a missing replay: %d ghost bodies left (%s)", ghostLoadRun == null ? "NO saved run" : "a saved run",
+                bodies, ghostLoadOk ? "ok" : "WRONG");
+        }
+    }
     private static double placeY = Double.NaN;
     /** Blocks walked away before the reload (the old code placed a load where the player stood). */
     private static final int RELOAD_WALK = 60;
@@ -1877,6 +1978,7 @@ final class SelfTest {
             log("import: %d teleport zones; after entering one, %.2f blocks across from its destination (%s)",
                 SurfClient.zones().size(), d, d < 2 ? "teleported" : "NOT teleported");
         }
+        ghostLoadCheck(mc, p, look);
         if (look == PLACE_START || look == PLACE_AGAIN) p.connection.sendCommand("surf place " + MAP);
         if (look == PLACE_SEEN) {
             var pv = SurfClient.preview();
@@ -2092,8 +2194,20 @@ final class SelfTest {
     /** Boards that can't be saved, across a restart (play.sh selftest-boards): "build" or "check" (ScenarioTest.boards). */
     private static final String BOARDS = System.getProperty("mcsurf.selftest.boards", "");
     private static final String PERSIST_BUILD = "build", PERSIST_CHECK = "check", PERSIST_FILE = "mcsurf-persist.txt";
-    private static final int PERSIST_READY = 5, PERSIST_NODES = PERSIST_READY + 3, PERSIST_MEASURE = 40, PERSIST_PLACE = 42,
-        PERSIST_SURF = PERSIST_PLACE + 40, PERSIST_SURF_END = PERSIST_SURF + 30, PERSIST_END = PERSIST_SURF_END + 5;
+    /** The persist test's map draft (saved in both runs: the check's must come out unchanged). */
+    private static final String PERSIST_DRAFT = "selftest_persist", PERSIST_SAVE_AT = "40 160 40";
+    /** The bundled map the group check loads, and where (far from the ramps, so its zones never meet the surf). */
+    private static final String PERSIST_MAP = "surf_tutorial", PERSIST_FAR = "4000 150 4000";
+    /** Where that tp puts the player: whole numbers go to the block's centre. */
+    private static final net.minecraft.world.phys.Vec3 PERSIST_SAVE_SPOT = new net.minecraft.world.phys.Vec3(40.5, 160, 40.5);
+    /** Blocks from the spot, and degrees of yaw, that count as there (the player flies, still). */
+    private static final double PERSIST_AT = 0.1;
+    private static String persistPrint;
+    private static net.martipops.surf.net.SurfNet.DraftResult persistDraft;
+    private static final int PERSIST_READY = 5, PERSIST_GROUP_LOAD = PERSIST_READY + 1, PERSIST_GROUP_UNDO = PERSIST_GROUP_LOAD + 1,
+        PERSIST_NODES = PERSIST_GROUP_UNDO + 3, PERSIST_MEASURE = 40, PERSIST_SAVED = 41, PERSIST_PLACE = 42,
+        PERSIST_SURF = PERSIST_PLACE + 40, PERSIST_SURF_END = PERSIST_SURF + 30, PERSIST_GROUPS = PERSIST_SURF_END + 2,
+        PERSIST_END = PERSIST_GROUPS + 5;
     /** The last ramp's ridge: along +X at this height and z, from x 25 to 95; the surf starts at x 40. */
     private static final double PERSIST_RIDGE_Y = 146, PERSIST_RIDGE_Z = 25, PERSIST_SURF_X = 40;
     /** Where on the ramp's +Z slope the surf starts, blocks from the ridge (the gen default: 8 wide, 5 high). */
@@ -2101,9 +2215,18 @@ final class SelfTest {
     /** Corners are compared to this many decimals (the planes come back bit for bit; this is only print room). */
     private static final double PERSIST_GRID = 1e4;
     private static boolean persistOk;
+    /** The group the build run loaded its draft as (the check run reads it back), 0 if none. */
+    private static int persistGroup;
     private static int persistTicks, persistOnRamp;
     private static double persistStartX;
     private static long persistSteps;
+
+    /** The highest map group (above the builder's 0) a brush the client has is in, or 0 for none. */
+    private static int mapGroup() {
+        int g = 0;
+        for (net.martipops.surf.core.Brush b : SurfClient.brushes().all()) g = Math.max(g, b.group);
+        return g;
+    }
 
     /** Every generated piece's corners, rounded and sorted, so the same ramps give the same text whatever their ids. */
     private static String genFingerprint() {
@@ -2134,6 +2257,26 @@ final class SelfTest {
             p.getAbilities().flying = true;
             if (build) p.connection.sendCommand("surf clear");
         }
+        // A bundled map loaded far off (its zones away from the ramps), then its brushes undone: the loaded group
+        // keeps no brush across the restart (a restart that counted brushes alone would hand its number out again).
+        // Before the draft is saved, so both runs save it with the same world around it.
+        if (build && ticks == PERSIST_GROUP_LOAD) {
+            p.connection.sendCommand("tp @s " + PERSIST_FAR);
+            p.connection.sendCommand("surf load " + PERSIST_MAP + " here");
+            holdUntil("the map loaded", () -> mapGroup() > 0);
+        }
+        if (build && ticks == PERSIST_GROUP_UNDO) {
+            persistGroup = mapGroup();
+            p.connection.sendCommand("surf undo");
+            holdUntil("the map's brushes undone", () -> mapGroup() == 0);
+        }
+        if (build && ticks == PERSIST_GROUP_UNDO + 1) {
+            log("persist: loaded %s as group %d, its brushes undone: no brush holds the group now (%s)", PERSIST_MAP, persistGroup,
+                persistGroup > 0 ? "ok" : "WRONG");
+            // The load put the player in surf movement at its spawn: back to flying for the nodes.
+            SurfClient.setMode(SurfMode.VANILLA);
+            p.getAbilities().flying = true;
+        }
         if (build && ticks == PERSIST_NODES) {
             // Each teleport and its node in one go: the server runs them in order, so the node is exactly there.
             p.connection.sendCommand("tp @s 0 150 0");
@@ -2146,28 +2289,52 @@ final class SelfTest {
             p.connection.sendCommand("surf gen node");
             p.connection.sendCommand("tp @s 40 160 40");
         }
+        // Both runs save their draft from one spot and facing: a build with no start spawns where the saver stands.
+        if (ticks == PERSIST_NODES + 1) p.connection.sendCommand("tp @s " + PERSIST_SAVE_AT + " 0 0");
+        if (ticks == PERSIST_MEASURE - 1) {
+            holdUntil("standing at the draft's spot", () -> p.position().distanceTo(PERSIST_SAVE_SPOT) < PERSIST_AT
+                && Math.abs(net.minecraft.util.Mth.wrapDegrees(p.getYRot())) < PERSIST_AT);
+        }
+        if (ticks == PERSIST_MEASURE) log("persist: saving the draft at %s, yaw %.3f", pos(p), p.getYRot());
         if (ticks == PERSIST_MEASURE) {
-            String now = genFingerprint();
+            persistPrint = genFingerprint();
+            // The same build saves the same draft, a restart between (its generated pieces come back from the graph in
+            // another order): saved here in both runs, the check's must be unchanged, at the build's revision.
+            SaveScreen.takeResult();
+            persistDraft = null;
+            p.connection.sendCommand("surf map save " + PERSIST_DRAFT);
+        }
+        if (ticks == PERSIST_SAVED - 1) holdUntil("the draft's save", () -> (persistDraft = persistDraft != null ? persistDraft : SaveScreen.takeResult()) != null);
+        if (ticks == PERSIST_SAVED) {
+            String now = persistPrint, revision = persistDraft == null || !persistDraft.ok() ? "" : persistDraft.revision();
+            log("persist: draft %s: %s", PERSIST_DRAFT, persistDraft == null ? "NO answer" : persistDraft.message());
             if (build) {
                 try {
-                    java.nio.file.Files.writeString(file, now);
-                    persistOk = !now.startsWith("0 ");
+                    java.nio.file.Files.writeString(file, now + "\n" + revision + "\n" + persistGroup + "\n");
+                    persistOk = !now.startsWith("0 ") && !revision.isEmpty() && persistGroup > 0;
                 } catch (java.io.IOException e) {
                     log("persist: could not write %s: %s", file, e);
                 }
-                log("persist: built generated ramps, fingerprint %s (%s)", now, persistOk ? "ok" : "NOTHING built");
+                log("persist: built generated ramps, fingerprint %s, draft revision %s (%s)", now, revision, persistOk ? "ok" : "WRONG");
                 log("RESULT persist-build %s", persistOk ? "PASS" : "FAIL");
                 quit(mc);
                 return;
             }
-            String before = "";
+            String before = "", revisionBefore = "";
             try {
-                before = java.nio.file.Files.readString(file).trim();
-            } catch (java.io.IOException e) {
+                List<String> lines = java.nio.file.Files.readAllLines(file);
+                before = lines.isEmpty() ? "" : lines.get(0).trim();
+                revisionBefore = lines.size() < 2 ? "" : lines.get(1).trim();
+                persistGroup = lines.size() < 3 ? 0 : Integer.parseInt(lines.get(2).trim());
+            } catch (java.io.IOException | NumberFormatException e) {
                 log("persist: no %s from the build run", file);
             }
             persistOk = !before.isEmpty() && !now.startsWith("0 ") && now.equals(before);
             log("persist: after the restart the ramps are %s (before %s, now %s)", persistOk ? "identical" : "NOT the same", before, now);
+            boolean same = !revisionBefore.isEmpty() && revision.equals(revisionBefore) && persistDraft != null && !persistDraft.written();
+            persistOk &= same;
+            log("persist: saved again after the restart: draft %s, revision %s (before %s) (%s)", persistDraft != null && persistDraft.written()
+                ? "WRITTEN AGAIN" : "unchanged", revision, revisionBefore, same ? "ok" : "WRONG");
         }
         if (ticks == PERSIST_PLACE) {
             double y = PERSIST_RIDGE_Y - PERSIST_SLOPE * (PERSIST_SIDE - HULL_HALF) + PERSIST_LIFT;
@@ -2191,6 +2358,28 @@ final class SelfTest {
             persistOk &= surfed;
             log("persist: surfed the restored ramp %d of %d ticks, moved %.1f blocks (at least %.1f) (%s)", persistOnRamp, persistTicks, moved,
                 want * 0.85, surfed ? "surfable" : "NOT surfable");
+            // The group with no brush, after the restart: a placement failing part way keeps it as it was, and a
+            // new map gets a number of its own, not that one.
+            persistDraft = null;
+            SaveScreen.takeResult();
+            p.connection.sendCommand("tp @s " + PERSIST_FAR);
+            p.connection.sendCommand("surf selftest placement adding");
+            p.connection.sendCommand("surf load " + PERSIST_MAP);
+        }
+        if (ticks == PERSIST_GROUPS - 1) holdUntil("the failing load's answer", () -> (persistDraft = persistDraft != null ? persistDraft : SaveScreen.takeResult()) != null);
+        if (ticks == PERSIST_GROUPS) {
+            boolean refused = persistDraft != null && !persistDraft.ok() && persistDraft.message().contains("failed part way") && mapGroup() == 0;
+            persistOk &= refused;
+            log("persist: a load failing part way after the restart: %s (%s)", persistDraft == null ? "NO answer" : persistDraft.message(),
+                refused ? "ok" : "WRONG");
+            p.connection.sendCommand("surf import " + PERSIST_MAP);
+        }
+        if (ticks == PERSIST_GROUPS + 1) holdUntil("the draft imported", () -> mapGroup() > 0);
+        if (ticks == PERSIST_GROUPS + 2) {
+            int g = mapGroup();
+            boolean own = persistGroup > 0 && g > persistGroup;
+            persistOk &= own;
+            log("persist: imported after the restart as group %d, the brushless loaded map's %d (%s)", g, persistGroup, own ? "ok" : "SHARED");
         }
         if (ticks == PERSIST_END) {
             log("RESULT persist %s", persistOk ? "PASS" : "FAIL");
@@ -2316,6 +2505,20 @@ final class SelfTest {
         p.connection.sendCommand(String.format(Locale.ROOT, "tp @s %.3f %.3f %.3f -90 0", e.x, e.y - EYE, e.z));
     }
 
+    /** Whether hotbar slot 1 holds our item of this name (the server's item replace has arrived). */
+    private static boolean holding(LocalPlayer p, String name) {
+        var id = net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(p.getInventory().getItem(1).getItem());
+        return id.getNamespace().equals(net.martipops.surf.SurfMod.ID) && id.getPath().equals(name);
+    }
+
+    /** Whether the player stands over this support (the server's tp to it has arrived). */
+    private static boolean near(LocalPlayer p, net.minecraft.core.BlockPos support) {
+        return p.position().distanceTo(net.minecraft.world.phys.Vec3.atCenterOf(support)) < NEAR_SUPPORT;
+    }
+
+    /** Blocks from a support's centre that count as standing at it (the tp puts the player 1.5 away). */
+    private static final double NEAR_SUPPORT = 3;
+
     /** Right-click the top of a block with what's in hotbar slot 1 (the zone blocks are still blocks). */
     private static void clickTop(Minecraft mc, LocalPlayer p, net.minecraft.core.BlockPos support) {
         p.getInventory().setSelectedSlot(1);
@@ -2332,7 +2535,37 @@ final class SelfTest {
         log("blocks: point %d placed in the air: %s", i + 1, r);
     }
 
+    /**
+     * The builder leg's waits on the server (a busy one answers late): each point is placed with the node items in
+     * hand at its spot (the server's item replace and tp arrived), the second once the first is in view, and the check
+     * once both are, linked, with the ramp's pieces. On fixed ticks, under load, "1 of 2 points" and no ramp. A wait
+     * that never ends still fails its check.
+     */
+    private static void blockWaits(LocalPlayer p) {
+        if (ticks == BLOCK_PLACE_1 - 1) holdUntil("line nodes in hand at the first spot", () -> holding(p, LINE_NODE) && atStand(p, 0));
+        if (ticks == BLOCK_PLACE_2 - 1) holdUntil("the first point, and the second spot", () -> pointNear(0) != null && atStand(p, 1));
+        if (ticks == BLOCK_FORMED - 1) {
+            holdUntil("both points linked, with the ramp", () -> {
+                BuildView.Point a = pointNear(0), b = pointNear(1);
+                return a != null && b != null && linkedInView(a.id(), b.id()) && !generated().isEmpty();
+            });
+        }
+    }
+
+    /** The line node item's name. */
+    private static final String LINE_NODE = "line_node";
+
+    /** Whether the player stands where standFor(p, i) sends them (its tp arrived). */
+    private static boolean atStand(LocalPlayer p, int i) {
+        var e = eye1.add(new net.martipops.surf.core.V3(i * BLOCK_APART, 0, 0));
+        return p.position().distanceTo(new net.minecraft.world.phys.Vec3(e.x, e.y - EYE, e.z)) < AT_STAND;
+    }
+
+    /** Blocks from a standFor spot that count as there. */
+    private static final double AT_STAND = 0.5;
+
     private static void blockCheck(Minecraft mc, LocalPlayer p) {
+        blockWaits(p);
         if (ticks == BLOCK_AT) {
             log("schedule: builder leg %d to %d, zones to %d, tool from %d, main flow at %d", BLOCK_AT, BLOCK_GONE, ZONE_GONE, START - 30, START);
             var base = p.blockPosition().above(BLOCK_UP);
@@ -2588,6 +2821,7 @@ final class SelfTest {
             p.getAbilities().flying = true;
             standFor(p, 2);
         }
+        if (ticks == BLOCK_PLACE_3 - 1) holdUntil("the third spot", () -> atStand(p, 2));
         if (ticks == BLOCK_PLACE_3) placeInAir(mc, p, 2);
         if (ticks == BLOCK_CHAIN) {
             BuildView.Point third = pointNear(2);
@@ -2717,7 +2951,8 @@ final class SelfTest {
         DEF_FIRST = DEF_PLACED + 4, DEF_SECOND = DEF_FIRST + 4, DEF_OPS = DEF_SECOND + 4, DEF_COPIED = DEF_OPS + 4, DEF_RAMP = DEF_COPIED + 4,
         DEF_APPLIED = DEF_RAMP + 4, PIPE_TUBE = DEF_APPLIED + 4, PIPE_TUBED = PIPE_TUBE + 6, PIPE_SHOT = PIPE_TUBED + 4, PIPE_REOPEN = PIPE_SHOT + 1,
         PIPE_HALF = PIPE_REOPEN + 4, PIPE_HALVED = PIPE_HALF + 4, PIPE_FINE = PIPE_HALVED + DEF_SHOT_TICKS, PIPE_REFUSED = PIPE_FINE + 5,
-        DEF_TIDY = PIPE_REFUSED + 1, DEF_END = DEF_TIDY + 4;
+        PIPE_DRAWN = PIPE_REFUSED + 1, PIPE_DRAW = PIPE_DRAWN + 4, PIPE_V = PIPE_DRAW + 2, PIPE_V_SHOT = PIPE_V + DEF_SHOT_TICKS,
+        PIPE_V_DONE = PIPE_V_SHOT + 1, PIPE_V_BUILT = PIPE_V_DONE + 4, DEF_TIDY = PIPE_V_BUILT + 1, DEF_END = DEF_TIDY + 4;
     private static final double DEF_WIDTH = 12, DEF_HEIGHT = 9, DEF_BANK = 10;
     /** How far a test flick moves from the ring's middle (GUI pixels): well past the dead zone. */
     private static final double SLICE_FLICK = 40;
@@ -2822,8 +3057,10 @@ final class SelfTest {
             savedDefaults(mc, p, w2, -DEF_BANK);
         }
         if (ticks == DEF_MOVE) standFor(p, 0);
+        if (ticks == DEF_PLACE_1 - 1) holdUntil("the defaults leg's first spot", () -> atStand(p, 0));
         if (ticks == DEF_PLACE_1) placeInAir(mc, p, 0);
         if (ticks == DEF_MOVE_2) standFor(p, 1);
+        if (ticks == DEF_PLACE_2 - 1) holdUntil("the defaults leg's second spot", () -> atStand(p, 1));
         if (ticks == DEF_PLACE_2) placeInAir(mc, p, 1);
         if (ticks == DEF_PLACED) {
             for (int k = 0; k < 2; k++) {
@@ -2988,6 +3225,53 @@ final class SelfTest {
                 net.martipops.surf.core.gen.Node.MAX_SEGMENTS, told ? "was refused" : "was NOT refused", s == null ? "?" : s.pieces(),
                 pipePiecesBefore, note, pipeBrushesBefore, SurfClient.brushes().size(), ok ? "ok" : "WRONG");
         }
+        drawnSectionCheck();
+    }
+
+    /*
+     * The section screen: the half-pipe made drawn (a circle to start), its Section row opens the screen, the V preset
+     * and Done: the server must keep the V as the point's section (one change), and the screen goes back to the
+     * point's. A picture of the screen with the V.
+     */
+    private static void drawnSectionCheck() {
+        var drawn = net.martipops.surf.core.gen.Profile.Type.DRAWN;
+        var v = net.martipops.surf.core.gen.SectionDraft.Preset.V.section();
+        if (ticks == PIPE_DRAWN) {
+            var i = NodeScreen.shown();
+            if (i != null) NodeScreen.send(i.withProfile(net.martipops.surf.net.SurfNet.ProfileInfo.of(i.profile().profile().withType(drawn))));
+        }
+        if (ticks == PIPE_DRAW - 1) {
+            holdUntil("the drawn point on the settings screen", () -> {
+                var i = NodeScreen.shown();
+                return i != null && i.profile().profile().type() == drawn;
+            });
+        }
+        if (ticks == PIPE_DRAW) NodeScreen.drawSection();
+        if (ticks == PIPE_V) {
+            boolean opened = SectionScreen.shown() != null;
+            SectionScreen.preset(net.martipops.surf.core.gen.SectionDraft.Preset.V);
+            boolean taken = v.equals(SectionScreen.shown());
+            pipesOk &= opened && taken;
+            log("pipes: the Section row opened the section screen %s, the V preset taken %s (%s)", opened ? "yes" : "NO", taken ? "yes" : "NO",
+                opened && taken ? "ok" : "WRONG");
+        }
+        if (ticks == PIPE_V_SHOT) shot(Minecraft.getInstance(), "section-screen");
+        if (ticks == PIPE_V_DONE) SectionScreen.finish();
+        if (ticks == PIPE_V_BUILT - 1) {
+            holdUntil("the V on the settings screen", () -> {
+                var i = NodeScreen.shown();
+                return i != null && v.equals(i.profile().profile().section());
+            });
+        }
+        if (ticks == PIPE_V_BUILT) {
+            var i = NodeScreen.shown();
+            var prof = i == null ? null : i.profile().profile();
+            boolean back = i != null, kept = prof != null && v.equals(prof.section()), quiet = i != null && i.note().isEmpty();
+            boolean ok = back && kept && quiet;
+            pipesOk &= ok;
+            log("pipes: Done went back to the point's screen %s, its section the V %s, no refusal %s (\"%s\") (%s)", back ? "yes" : "NO",
+                kept ? "yes" : "NO: " + (prof == null ? "nothing" : prof.section()), quiet ? "yes" : "NO", i == null ? "" : i.note(), ok ? "ok" : "WRONG");
+        }
     }
 
     /** The link's pieces before the over-budget edit; how its refusal starts (Generators.overBudget). */
@@ -3060,7 +3344,21 @@ final class SelfTest {
                 p.connection.sendCommand("item replace entity @s hotbar.1 with mcsurf:" + net.martipops.surf.ZoneBlock.name(ZONE_ORDER[i]));
                 p.connection.sendCommand(String.format(Locale.ROOT, "tp @s %d %d %.1f", s.getX() - 1, s.getY() + 1, s.getZ() + 0.5));
             }
-            if (ticks == ZONE_FIRST + i * ZONE_STEP + ZONE_CLICK) clickTop(mc, p, s);
+            // The click waits for the server's item swap and teleport (a busy server answers late: the click went out
+            // with the last zone's item in hand, or from the last spot, and the zone wasn't made).
+            int click = ZONE_FIRST + i * ZONE_STEP + ZONE_CLICK;
+            if (ticks == click - 1) {
+                String want = net.martipops.surf.ZoneBlock.name(ZONE_ORDER[i]);
+                holdUntil("zone item " + want + " in hand at its support", () -> holding(p, want) && near(p, s));
+            }
+            if (ticks == click) clickTop(mc, p, s);
+        }
+        // The zones the clicks made come back from the server: the check waits for them all.
+        if (ticks == ZONE_CHECK - 1) {
+            holdUntil("the four zones", () -> {
+                for (int i = 0; i < ZONE_ORDER.length; i++) if (zoneOver(zoneSupport(i), ZONE_KINDS[i]) == null) return false;
+                return true;
+            });
         }
         // Zone items place zones, not blocks: clicking a support's top puts the zone's box on it.
         if (ticks == ZONE_CHECK) {
@@ -3252,7 +3550,9 @@ final class SelfTest {
 
     private static net.minecraft.world.phys.Vec3 watchLast;
     private static double watchMaxSpeed;
-    private static int watchSeen, watchMoves;
+    private static int watchSeen, watchMoves, watchGhosts, watchGone;
+    /** The surfer out of sight this long after being seen: they've left (or their self-test ended), the watch ends. */
+    private static final int WATCH_GONE_TICKS = 20 * 20;
 
     /** Logs the watched player's position each second and its fastest speed as this client sees it. */
     private static void watch(Minecraft mc) {
@@ -3263,7 +3563,16 @@ final class SelfTest {
         for (net.minecraft.world.entity.player.Player pl : mc.level.players()) {
             if (pl.getName().getString().equals(WATCH)) other = pl;
         }
+        // Ghosts are each player's own: none of the surfer's may ever reach this client.
+        int ghosts = 0;
+        for (net.minecraft.world.entity.Entity e : mc.level.entitiesForRendering()) {
+            if (e instanceof net.martipops.surf.server.GhostEntity) ghosts++;
+        }
+        if (ghosts > 0 && watchGhosts == 0) log("watch: %d ghost(s) sent to this client (WRONG: they're the surfer's)", ghosts);
+        watchGhosts = Math.max(watchGhosts, ghosts);
+        if (other == null && watchSeen > 0) watchGone++;
         if (other != null) {
+            watchGone = 0;
             net.minecraft.world.phys.Vec3 at = other.position();
             watchSeen++;
             if (watchLast != null && at.distanceTo(watchLast) > 0) {
@@ -3276,8 +3585,10 @@ final class SelfTest {
             watchLast = at;
             if (ticks % 20 == 0) log("watch: %s at (%.2f, %.2f, %.2f)", WATCH, at.x, at.y, at.z);
         }
-        if (ticks == WATCH_TICKS) {
-            log("RESULT watch %s: seen %d ticks, moving in %d, fastest %.0f u/s", WATCH, watchSeen, watchMoves, watchMaxSpeed);
+        // Until the surfer has left (their self-test over), so their scenario legs' ghost races happen while watched.
+        if (ticks == WATCH_TICKS || watchGone == WATCH_GONE_TICKS) {
+            log("RESULT watch %s: seen %d ticks, moving in %d, fastest %.0f u/s, most ghosts sent here %d (%s)", WATCH, watchSeen, watchMoves,
+                watchMaxSpeed, watchGhosts, watchGhosts == 0 ? "ok" : "WRONG");
             quit(mc);
         }
     }
@@ -3354,7 +3665,7 @@ final class SelfTest {
         return String.format(Locale.ROOT, "(%.2f, %.2f, %.2f)", p.getX(), p.getY(), p.getZ());
     }
 
-    private static void shot(Minecraft mc, String name) {
+    static void shot(Minecraft mc, String name) {
         Screenshot.grab(mc.gameDirectory, "mcsurf-selftest-" + name + ".png", mc.getMainRenderTarget(), 1,
             msg -> log("screenshot %s: %s", name, msg.getString()));
     }

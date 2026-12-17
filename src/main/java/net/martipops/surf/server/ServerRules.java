@@ -56,6 +56,14 @@ public final class ServerRules {
         # Let admins run the bot load test (/surf loadtest): true or false. Blank: false. For a test server only:
         # the bots are real players on the server while it runs. Turned off and reloaded, a running test stops.
         loadTest=
+        # Who may save what they built as a map draft (/surf map save), besides being allowed to build: ops,
+        # everyone, or listed (ops and the map savers in roles.txt: /surf role add mapsaver <player>). Blank: ops.
+        # Drafts go to mcsurf/drafts/<player>/, never straight into the maps folder.
+        saveDrafts=
+        # A saved map's runs are isolated: they pass through world blocks, other brushes and other zones inside its
+        # play volume. pass: such a map still ranks (it says how many are inside), or refuse: it ranks only with
+        # nothing else inside. Blank: pass.
+        isolatedSolids=
         """;
     public static final String ROLES_FILE = "roles.txt";
 
@@ -149,6 +157,17 @@ public final class ServerRules {
     /** Whether the player may build (rules build=; listed: roles.txt's builders). */
     public static boolean mayBuild(ServerPlayer p) {
         return rules.build().allows(isAdmin(p), roles.has(net.martipops.surf.core.Roles.Role.BUILDER, p.getUUID()));
+    }
+
+    /** Whether the player may save map drafts: they may build, and the rules saveDrafts= let them (listed: map savers). */
+    public static boolean maySaveDrafts(ServerPlayer p) {
+        return mayBuild(p)
+            && rules.saveDrafts().allows(isAdmin(p), roles.has(net.martipops.surf.core.Roles.Role.MAP_SAVER, p.getUUID()));
+    }
+
+    /** Whether the player may publish drafts into the maps folder: admins and publishers (no rule: a publish is live). */
+    public static boolean mayPublish(ServerPlayer p) {
+        return isAdmin(p) || roles.has(net.martipops.surf.core.Roles.Role.PUBLISHER, p.getUUID());
     }
 
     /** What a player who may not build is told. */

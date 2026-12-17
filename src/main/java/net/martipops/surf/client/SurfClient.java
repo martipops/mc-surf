@@ -173,8 +173,16 @@ public final class SurfClient {
         if (!ClientConfig.effectivePhysics().equals(before)) physicsChanged();
         if (!r.allows(style)) style = Style.NORMAL; // the server says so too (Mode)
         Minecraft mc = Minecraft.getInstance();
-        if (mc.player != null && !r.equals(Rules.FREE)) mc.player.sendSystemMessage(Component.literal("Server rules: " + r.describe()));
+        if (mc.player == null || r.equals(Rules.FREE)) return;
+        // Quiet chat: told once a game session, and again when they change (not on every join or reload).
+        String said = "Server rules: " + r.describe();
+        if (ClientConfig.quietChat && said.equals(rulesTold)) return;
+        rulesTold = said;
+        mc.player.sendSystemMessage(Component.literal(said));
     }
+
+    /** The last server rules told in chat (quiet chat tells the same ones once). */
+    private static String rulesTold;
 
     /** The server stops the run (a datapack's /surf run stop): no time, the recording starts over. */
     public static void onRunControl(SurfNet.RunControl p) {
@@ -206,6 +214,8 @@ public final class SurfClient {
     /** The board for the course here in the current style, or null (no course, or not sent yet). */
     private static Leaderboard board;
     private static int boardRank, boardOf;
+    /** Whether the course here ranks: false on a practice course (a saved map in this version). */
+    private static boolean boardRanked = true;
     /** The gap to the PB at the last checkpoint this run (seconds, negative: ahead), or NaN. */
     private static double lastGap = Double.NaN;
 
@@ -235,6 +245,7 @@ public final class SurfClient {
         board = p.course().isEmpty() || s != style ? null : Leaderboard.decode(p.entries());
         boardRank = p.rank();
         boardOf = p.of();
+        boardRanked = p.ranked();
         boardPhysics = p.physics();
     }
 
@@ -418,12 +429,31 @@ public final class SurfClient {
         }
     }
 
+    /** The zone list coming in pieces (SurfNet.Zones), taken whole at its last; null outside one. */
+    private static List<Zone> zonesComing;
+
     public static void onZones(SurfNet.Zones p) {
+        if (p.first()) zonesComing = new java.util.ArrayList<>();
+        if (zonesComing == null) return; // a piece of a list whose start was missed: wait for the next
         try {
-            zones = List.copyOf(Zone.decode(p.data()));
+            zonesComing.addAll(Zone.decode(p.data()));
         } catch (IOException e) {
             SurfMod.LOG.warn("Bad zone packet: {}", e.toString());
+            zonesComing = null;
+            return;
         }
+        if (p.last()) {
+            zones = List.copyOf(zonesComing);
+            zonesComing = null;
+            zoneLists++;
+        }
+    }
+
+    /** Whole zone lists taken since the game started (the self-test: a placement that changed nothing sent none). */
+    private static long zoneLists;
+
+    public static long zoneLists() {
+        return zoneLists;
     }
 
     /** The teleport zones of the current dimension. */
@@ -454,11 +484,6 @@ public final class SurfClient {
                 + ": /surf place nudge <x> <y> <z>, here, confirm, cancel";
             g.text(mc.font, line, (g.guiWidth() - mc.font.width(line)) / 2, BOARD_MARGIN, preview.clear() ? PREVIEW_CLEAR : PREVIEW_BLOCKED, true);
         }
-        String hint = Hints.current();
-        if (hint != null) {
-            int hy = g.guiHeight() / 2 + HINT_OFFSET;
-            g.text(mc.font, hint, (g.guiWidth() - mc.font.width(hint)) / 2, hy, HINT_COLOUR, true);
-        }
         // Build view: what the builder will do, low in the middle (above the hotbar).
         int by = g.guiHeight() - BUILD_HUD_BOTTOM;
         for (String l : BuildView.hudLines().reversed()) {
@@ -466,40 +491,62 @@ public final class SurfClient {
             g.text(mc.font, l, (g.guiWidth() - mc.font.width(l)) / 2, by, BUILD_HUD_COLOUR, true);
             by -= mc.font.lineHeight + 2;
         }
-        if (!mode.active()) return;
+        int bottom = runHud(g, mc);
+        // The hint goes under the run HUD's lines, however many there are (a ghost race adds two).
+        String hint = Hints.current();
+        if (hint != null) {
+            int hy = Math.max(g.guiHeight() / 2 + HINT_OFFSET, bottom + HINT_GAP);
+            g.text(mc.font, hint, (g.guiWidth() - mc.font.width(hint)) / 2, hy, HINT_COLOUR, true);
+        }
+    }
+
+    /** The run HUD in the middle (speed, keys, timer, records, ghost); returns the y below its last line, or 0. */
+    private static int runHud(GuiGraphicsExtractor g, Minecraft mc) {
+        if (!mode.active()) return 0;
         ClientConfig.ensureLoaded();
         practicePanel(g, mc);
-        if (!ClientConfig.showHud) return;
+        if (!ClientConfig.showHud) return 0;
         int speed = (int) Math.round(ClientPhysics.speed());
         String line = String.format(Locale.ROOT, "%s  %d u/s", mode.label(), speed);
         if (ClientPhysics.surfingRamp()) line += "  surfing";
         double sync = ClientPhysics.sync.percent();
         if (sync >= 0 && ClientConfig.showSync) line += String.format(Locale.ROOT, "  sync %.0f%%", sync);
-        int w = mc.font.width(line);
-        int x = (g.guiWidth() - w) / 2;
-        int y = g.guiHeight() / 2 + 18;
-        g.text(mc.font, line, x, y, 0xFFFFFFFF, true);
-        int ty = y + mc.font.lineHeight + 2;
+        // The lines first, then where they start: under the crosshair, but moved up as far as it takes to end above
+        // the action bar (on a short screen, a long HUD would run into its messages).
+        List<String> lines = new ArrayList<>();
+        List<Integer> colours = new ArrayList<>();
+        lines.add(line);
+        colours.add(0xFFFFFFFF);
         if (ClientConfig.showKeys) {
-            String keys = keysLine();
-            g.text(mc.font, keys, (g.guiWidth() - mc.font.width(keys)) / 2, ty, KEYS_COLOUR, true);
-            ty += mc.font.lineHeight + 2;
+            lines.add(keysLine());
+            colours.add(KEYS_COLOUR);
         }
         String timer = ClientConfig.showTimer ? timerLine() : null;
         if (timer != null) {
-            g.text(mc.font, timer, (g.guiWidth() - mc.font.width(timer)) / 2, ty, TIMER_COLOUR, true);
+            lines.add(timer);
+            colours.add(TIMER_COLOUR);
             String pb = recordLine(mc);
-            if (pb != null) g.text(mc.font, pb, (g.guiWidth() - mc.font.width(pb)) / 2, ty + mc.font.lineHeight + 2, RECORD_COLOUR, true);
+            if (pb != null) {
+                lines.add(pb);
+                colours.add(RECORD_COLOUR);
+            }
             String ghost = HistoryGhost.hudLine();
             if (ghost != null) {
-                int gy = ty + (pb != null ? 2 : 1) * (mc.font.lineHeight + 2);
-                g.text(mc.font, ghost, (g.guiWidth() - mc.font.width(ghost)) / 2, gy, HistoryGhost.COLOUR, true);
+                lines.add(ghost);
+                colours.add(HistoryGhost.COLOUR);
             }
+        }
+        int lh = mc.font.lineHeight + 2;
+        int ty = Math.min(g.guiHeight() / 2 + HUD_BELOW_CROSSHAIR, g.guiHeight() - ACTION_BAR_TOP - lines.size() * lh);
+        for (int i = 0; i < lines.size(); i++) {
+            g.text(mc.font, lines.get(i), (g.guiWidth() - mc.font.width(lines.get(i))) / 2, ty, colours.get(i), true);
+            ty += lh;
         }
         if (ClientConfig.showTimer && board != null && board.size(style) > 0 && ClientPhysics.timerTrack() == Zone.MAIN
             && (BOARD_KEY.isDown() || ClientPhysics.timer.state() == RunTimer.State.IN_START)) {
             boardPanel(g, mc);
         }
+        return ty;
     }
 
     /** The paused banner (with its keys) at the top, and the saved checkpoints at the right while paused. */
@@ -560,10 +607,21 @@ public final class SurfClient {
     private static final int HINT_COLOUR = 0xFFB0E0FF;
     /** Below the speed, keys, timer and record lines (pixels from the screen's middle). */
     private static final int HINT_OFFSET = 67;
+    /**
+     * The run HUD's first line this far under the middle; and the action bar's top, this far up from the bottom
+     * (vanilla draws its messages 68 px up, a line high, with a little room), which the HUD ends above.
+     */
+    private static final int HUD_BELOW_CROSSHAIR = 18, ACTION_BAR_TOP = 72;
+    /** Pixels between the run HUD's last line and a hint under it. */
+    private static final int HINT_GAP = 4;
+
+    /** The record line on a course whose runs go on no board. */
+    private static final String PRACTICE_COURSE = "Practice map: times aren't ranked";
 
     /** "PB 1:23.456 #3/12   WR 1:20.000 name" under the timer, or null without a board. */
     private static String recordLine(Minecraft mc) {
         if (board == null || zones.isEmpty() || Practice.active() || ClientPhysics.timerTrack() != Zone.MAIN) return null;
+        if (!boardRanked) return PRACTICE_COURSE;
         Leaderboard.Entry wr = board.record(style), mine = myBest();
         if (wr == null) return "No times yet: set the record";
         String pb = mine == null ? "PB none" : "PB " + RunTimer.format(mine.seconds()) + " #" + boardRank + "/" + boardOf;
@@ -639,7 +697,9 @@ public final class SurfClient {
                 // The board the client has is the main track's: a bonus run shows no PB gap.
                 Leaderboard.Entry pb = ClientPhysics.timerTrack() == Zone.MAIN ? myBest() : null;
                 lastGap = pb == null ? Double.NaN : pb.splitGap(e.index(), e.ticks(), rate);
-                if (mc.player != null) {
+                // Quiet chat: the run HUD's timer line already says the split and its gap to the PB.
+                boolean onHud = ClientConfig.quietChat && mode.active() && ClientConfig.showHud && ClientConfig.showTimer;
+                if (mc.player != null && !onHud) {
                     long[] stages = Tracks.stages(ClientPhysics.timer.splits(), 0);
                     long stage = stages.length == 0 ? e.ticks() : stages[stages.length - 1];
                     net.minecraft.network.chat.MutableComponent msg = Component.literal("Checkpoint " + e.index() + "  " + RunTimer.format(e.ticks() / rate)

@@ -68,10 +68,18 @@ public final class SurfNet {
 
     /** Server to client: brushes removed. */
     /** The dimension's teleport zones, the whole list (Zone.encode). */
-    public record Zones(byte[] data) implements CustomPacketPayload {
+    /**
+     * Server to client: the dimension's zones, in pieces (Zone.encodeChunks): first starts the list afresh, last
+     * ends it, and only then does the client take the whole list (a big list fits no one packet).
+     */
+    public record Zones(boolean first, boolean last, byte[] data) implements CustomPacketPayload {
         public static final Type<Zones> TYPE = typeOf("zones");
         public static final StreamCodec<FriendlyByteBuf, Zones> CODEC = CustomPacketPayload.codec(
-            (p, buf) -> buf.writeByteArray(p.data), buf -> new Zones(buf.readByteArray(SurfMod.MAX_PACKET_BYTES)));
+            (p, buf) -> {
+                buf.writeBoolean(p.first);
+                buf.writeBoolean(p.last);
+                buf.writeByteArray(p.data);
+            }, buf -> new Zones(buf.readBoolean(), buf.readBoolean(), buf.readByteArray(SurfMod.MAX_PACKET_BYTES)));
         @Override public Type<Zones> type() { return TYPE; }
     }
 
@@ -80,7 +88,8 @@ public final class SurfNet {
      * Leaderboard.encode text), with the player's real rank and the board's size; course "" when there's none here.
      * physics: "" for the main board (the server's standard physics), else the tag of the player's own physics.
      */
-    public record Board(String course, String style, String physics, int rank, int of, String entries) implements CustomPacketPayload {
+    /** ranked: false on a practice course (a saved map in this version), whose runs go on no board. */
+    public record Board(String course, String style, String physics, int rank, int of, String entries, boolean ranked) implements CustomPacketPayload {
         public static final Type<Board> TYPE = typeOf("board");
         public static final StreamCodec<FriendlyByteBuf, Board> CODEC = CustomPacketPayload.codec(
             (p, buf) -> {
@@ -90,9 +99,10 @@ public final class SurfNet {
                 buf.writeVarInt(p.rank);
                 buf.writeVarInt(p.of);
                 buf.writeUtf(p.entries, BOARD_CHARS);
+                buf.writeBoolean(p.ranked);
             },
             buf -> new Board(buf.readUtf(BOARD_NAME_CHARS), buf.readUtf(STYLE_CHARS), buf.readUtf(PHYSICS_CHARS), buf.readVarInt(),
-                buf.readVarInt(), buf.readUtf(BOARD_CHARS)));
+                buf.readVarInt(), buf.readUtf(BOARD_CHARS), buf.readBoolean()));
         @Override public Type<Board> type() { return TYPE; }
     }
 
@@ -542,13 +552,83 @@ public final class SurfNet {
     }
 
     /**
-     * Server to client: what build view draws in the player's dimension. Each point's id, position (x y z per point in
-     * at) and colour; the links as from/to id pairs, each with its curve (a Node.Kind ordinal), bend and pieces as they
-     * apply (its own segment's, or its first point's); the player's selected point (NO_NODE: none) and build distance;
-     * and their defaults for new ramps, as a line for the HUD.
+     * Server to client: open the save dialog (/surf map save with no name). The name and author to start from, what
+     * would go in (lines to show), whether the dimension has a main start for the spawn, and the player's drafts.
      */
-    public record BuildView(long[] ids, float[] at, int[] colors, boolean[] smooth, float[] tensions, long[] throughs, long[] links,
-                            int[] curves, float[] bends, int[] pieces, long selected, float distance, String defaults) implements CustomPacketPayload {
+    public record DraftDialog(String name, String author, java.util.List<String> summary, boolean hasStart, java.util.List<String> drafts)
+            implements CustomPacketPayload {
+        private static final int MAX_LINES = 64, MAX_DRAFTS = 64, LINE_CHARS = 256;
+        public static final Type<DraftDialog> TYPE = typeOf("draft_dialog");
+        public static final StreamCodec<FriendlyByteBuf, DraftDialog> CODEC = CustomPacketPayload.codec((p, buf) -> {
+            buf.writeUtf(p.name, net.martipops.surf.core.SurfMap.MAX_NAME);
+            buf.writeUtf(p.author, net.martipops.surf.core.SurfMap.MAX_NAME);
+            lines(buf, p.summary, MAX_LINES);
+            buf.writeBoolean(p.hasStart);
+            lines(buf, p.drafts, MAX_DRAFTS);
+        }, buf -> new DraftDialog(buf.readUtf(net.martipops.surf.core.SurfMap.MAX_NAME), buf.readUtf(net.martipops.surf.core.SurfMap.MAX_NAME),
+            lines(buf, MAX_LINES), buf.readBoolean(), lines(buf, MAX_DRAFTS)));
+        @Override public Type<DraftDialog> type() { return TYPE; }
+
+        private static void lines(FriendlyByteBuf buf, java.util.List<String> l, int max) {
+            int n = Math.min(l.size(), max);
+            buf.writeVarInt(n);
+            for (int i = 0; i < n; i++) buf.writeUtf(l.get(i), LINE_CHARS);
+        }
+
+        private static java.util.List<String> lines(FriendlyByteBuf buf, int max) {
+            int n = buf.readVarInt();
+            if (n < 0 || n > max) throw new IllegalArgumentException("too many lines: " + n);
+            java.util.List<String> l = new java.util.ArrayList<>(n);
+            for (int i = 0; i < n; i++) l.add(buf.readUtf(LINE_CHARS));
+            return l;
+        }
+    }
+
+    /**
+     * Server to client: how a save went (also said in chat). ok: saved (written, or unchanged: it held exactly this
+     * already); the draft's full revision when ok; what the player was told.
+     */
+    public record DraftResult(boolean ok, boolean written, String name, String revision, String message) implements CustomPacketPayload {
+        private static final int REVISION_CHARS = 64, MESSAGE_CHARS = 512;
+        public static final Type<DraftResult> TYPE = typeOf("draft_result");
+        public static final StreamCodec<FriendlyByteBuf, DraftResult> CODEC = CustomPacketPayload.codec((p, buf) -> {
+            buf.writeBoolean(p.ok);
+            buf.writeBoolean(p.written);
+            buf.writeUtf(p.name, net.martipops.surf.core.SurfMap.MAX_NAME);
+            buf.writeUtf(p.revision, REVISION_CHARS);
+            buf.writeUtf(p.message.length() > MESSAGE_CHARS ? p.message.substring(0, MESSAGE_CHARS) : p.message, MESSAGE_CHARS);
+        }, buf -> new DraftResult(buf.readBoolean(), buf.readBoolean(), buf.readUtf(net.martipops.surf.core.SurfMap.MAX_NAME),
+            buf.readUtf(REVISION_CHARS), buf.readUtf(MESSAGE_CHARS)));
+        @Override public Type<DraftResult> type() { return TYPE; }
+    }
+
+    /**
+     * Client to server: save the build as a draft (the dialog's Save). The same checks as /surf map save <name>
+     * (server/DraftSaves): the server decides who may, never the client. spawnHere: where the player stands, not
+     * the main start's reset point.
+     */
+    public record DraftSave(String name, String author, String description, boolean spawnHere) implements CustomPacketPayload {
+        public static final Type<DraftSave> TYPE = typeOf("draft_save");
+        public static final StreamCodec<FriendlyByteBuf, DraftSave> CODEC = CustomPacketPayload.codec((p, buf) -> {
+            buf.writeUtf(p.name, net.martipops.surf.core.SurfMap.MAX_NAME);
+            buf.writeUtf(p.author, net.martipops.surf.core.SurfMap.MAX_NAME);
+            buf.writeUtf(p.description, net.martipops.surf.core.SurfMap.MAX_DESCRIPTION);
+            buf.writeBoolean(p.spawnHere);
+        }, buf -> new DraftSave(buf.readUtf(net.martipops.surf.core.SurfMap.MAX_NAME), buf.readUtf(net.martipops.surf.core.SurfMap.MAX_NAME),
+            buf.readUtf(net.martipops.surf.core.SurfMap.MAX_DESCRIPTION), buf.readBoolean()));
+        @Override public Type<DraftSave> type() { return TYPE; }
+    }
+
+    /**
+     * Server to client: what build view draws in the player's dimension. Each point's id, position (x y z per point in
+     * at), colour, joint and kind (a Node.Kind ordinal: a 3-point arc bends the links next to it); the links as
+     * from/to id pairs, each with its curve (a Node.Kind ordinal), bend (NaN: auto) and pieces as they apply (its own
+     * segment's, or its first point's) and whether it has its own; the player's selected point (NO_NODE: none) and
+     * build distance; and their defaults for new ramps, as a line for the HUD.
+     */
+    public record BuildView(long[] ids, float[] at, int[] colors, boolean[] smooth, float[] tensions, long[] throughs, int[] kinds,
+                            long[] links, int[] curves, float[] bends, int[] pieces, boolean[] own, long selected, float distance,
+                            String defaults) implements CustomPacketPayload {
         /** The longest defaults line. */
         static final int DEFAULTS_CHARS = 160;
         public static final Type<BuildView> TYPE = typeOf("build_view");
@@ -565,6 +645,7 @@ public final class SurfNet {
                 buf.writeBoolean(p.smooth[i]);
                 buf.writeFloat(p.tensions[i]);
                 buf.writeLong(p.throughs[i]);
+                buf.writeVarInt(p.kinds[i]);
             }
             buf.writeVarInt(p.links.length);
             for (long id : p.links) buf.writeLong(id);
@@ -572,6 +653,7 @@ public final class SurfNet {
                 buf.writeVarInt(p.curves[i]);
                 buf.writeFloat(p.bends[i]);
                 buf.writeVarInt(p.pieces[i]);
+                buf.writeBoolean(p.own[i]);
             }
             buf.writeLong(p.selected);
             buf.writeFloat(p.distance);
@@ -584,6 +666,7 @@ public final class SurfNet {
             boolean[] smooth = new boolean[n];
             float[] tensions = new float[n];
             long[] throughs = new long[n];
+            int[] kinds = new int[n];
             for (int i = 0; i < n; i++) {
                 ids[i] = buf.readLong();
                 at[3 * i] = buf.readFloat();
@@ -593,20 +676,24 @@ public final class SurfNet {
                 smooth[i] = buf.readBoolean();
                 tensions[i] = buf.readFloat();
                 throughs[i] = buf.readLong();
+                kinds[i] = buf.readVarInt();
             }
             int m = Math.min(buf.readVarInt(), MAX_LINK_IDS) & ~1;
             long[] links = new long[m];
             for (int i = 0; i < m; i++) links[i] = buf.readLong();
             int[] curves = new int[m / 2], pieces = new int[m / 2];
             float[] bends = new float[m / 2];
+            boolean[] own = new boolean[m / 2];
             for (int i = 0; i < m / 2; i++) {
                 curves[i] = buf.readVarInt();
                 bends[i] = buf.readFloat();
                 pieces[i] = buf.readVarInt();
+                own[i] = buf.readBoolean();
             }
             long selected = buf.readLong();
             float distance = buf.readFloat();
-            return new BuildView(ids, at, colors, smooth, tensions, throughs, links, curves, bends, pieces, selected, distance, buf.readUtf(DEFAULTS_CHARS));
+            return new BuildView(ids, at, colors, smooth, tensions, throughs, kinds, links, curves, bends, pieces, own, selected, distance,
+                buf.readUtf(DEFAULTS_CHARS));
         });
         @Override public Type<BuildView> type() { return TYPE; }
     }

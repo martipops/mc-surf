@@ -3,6 +3,8 @@ package net.martipops.surf.client;
 import java.util.List;
 
 import net.martipops.surf.SurfMode;
+import net.martipops.surf.core.BrushSet;
+import net.martipops.surf.core.CourseWorld;
 import net.martipops.surf.core.MoveConfig;
 import net.martipops.surf.core.MoveInput;
 import net.martipops.surf.core.MoveState;
@@ -241,6 +243,11 @@ public final class ClientPhysics {
         return runHeld && timer.state() == RunTimer.State.RUNNING && !Practice.active();
     }
 
+    /** Whether the pause held a run that has since ended (its timer reset meanwhile): nothing to go on with. */
+    static boolean heldRunLost() {
+        return runHeld && !runHeld();
+    }
+
     /** Whether this run went on after a build pause: it won't count for the boards. */
     static boolean builtDuringRun() {
         return builtDuringRun;
@@ -368,6 +375,11 @@ public final class ClientPhysics {
         }
     }
 
+    /** The movement state itself, read only (Media's autopilot reads it each step), or null outside a movement mode. */
+    static MoveState stateNow() {
+        return controlling() ? state : null;
+    }
+
     /** A copy of the movement state (saveloc), or null outside a movement mode. */
     static MoveState snapshot() {
         return controlling() ? state.copy() : null;
@@ -459,15 +471,22 @@ public final class ClientPhysics {
         double gap = Math.min((now - lastNanos) / 1e9, MAX_FRAME_GAP);
         lastNanos = now;
         accumulator += gap;
-        Tracer tracer = new Tracer(SurfClient.brushes(), blocks(mc.level), s);
+        CourseWorld world = world(mc);
+        Tracer tracer = world.tracer(s);
         RampbugDetector detector = new RampbugDetector(cfg, s);
         int steps = 0;
         while (accumulator >= interval && steps < MAX_STEPS_PER_FRAME) {
             prev = state.copy();
             MoveInput in = input(mc, p, cfg);
             lastInput = in;
+            // A step can start or end a saved map's run: the world it collides with follows (the cache keeps it).
+            CourseWorld here = world(mc);
+            if (here != world) {
+                world = here;
+                tracer = world.tracer(s);
+            }
             // The step the server's run verification replays too (core/Tick): pushes, the move, trigger_teleports.
-            Zone teleported = Tick.step(state, in, cfg, tracer, SurfClient.zones(), s, lastCheckpointZone(), detector, totalSteps);
+            Zone teleported = Tick.step(state, in, cfg, tracer, world.zones, s, lastCheckpointZone(), detector, totalSteps);
             rampbug(detector.last(), s);
             if ((state.marks & net.martipops.surf.core.Marks.DETECTOR) != 0) markedSteps++;
             if (resumedPending) {
@@ -529,9 +548,46 @@ public final class ClientPhysics {
     static Zone lastCheckpointZone() {
         int cp = timer.lastCheckpoint();
         if (cp == RunTimer.NO_CHECKPOINT) return null;
-        for (Zone z : SurfClient.zones()) if (z.kind() == Zone.Kind.CHECKPOINT && z.track() == timerTrack && z.index() == cp) return z;
+        for (Zone z : timedZones()) if (z.kind() == Zone.Kind.CHECKPOINT && z.track() == timerTrack && z.index() == cp) return z;
         return null;
     }
+
+    /**
+     * The zones the timer sees (core CourseWorld.timedZones, as the server's RunCheck): while it stands in or runs a
+     * saved map's track that placement's own, and nothing else inside its play volume, so a start of someone else's
+     * crossing the course can't switch the run; otherwise all of them, so any start can be found.
+     */
+    private static List<Zone> timedZones() {
+        List<Zone> zones = SurfClient.zones();
+        RunTimer.State st = timer.state();
+        return st == RunTimer.State.IN_START || st == RunTimer.State.RUNNING ? isolated.timedZones(SurfClient.brushes(), zones, timerTrack) : zones;
+    }
+
+    /** The saved map's own world while a run on its track is timed (plan I1), kept between steps. */
+    private static final CourseWorld.Cache isolated = new CourseWorld.Cache();
+    private static CourseWorld open;
+
+    /**
+     * What the next step collides with and fires (core/CourseWorld): while the timer stands in or runs a saved map's
+     * track, only that map's brushes and zones, as the server verifies the run; otherwise everything here, the
+     * world's blocks too. The run-up before the start isn't replayed by the server, so it stays open.
+     */
+    static CourseWorld world(Minecraft mc) {
+        List<Zone> zones = SurfClient.zones();
+        RunTimer.State st = timer.state();
+        if (st == RunTimer.State.IN_START || st == RunTimer.State.RUNNING) {
+            int g = CourseWorld.isolatedGroup(zones, timerTrack);
+            if (g != CourseWorld.OPEN) return isolated.isolated(SurfClient.brushes(), zones, g);
+        }
+        BrushSet all = SurfClient.brushes();
+        if (open == null || open.brushes != all || open.zones != zones || openLevel != mc.level) {
+            open = CourseWorld.open(all, blocks(mc.level), zones);
+            openLevel = mc.level;
+        }
+        return open;
+    }
+
+    private static Level openLevel;
 
     /** The run timer, advanced once per physics step (docs/physics.md section 17). */
     static final RunTimer timer = new RunTimer();
@@ -565,7 +621,7 @@ public final class ClientPhysics {
     static final RunRecorder recorder = new RunRecorder(RUN_UP_STEPS);
 
     private static void timerStep(double s, MoveInput in, MoveConfig cfg) {
-        List<Zone> zones = SurfClient.zones();
+        List<Zone> zones = timedZones();
         boolean any = false;
         for (Zone z : zones) any |= z.timer();
         if (!any) {
@@ -576,7 +632,8 @@ public final class ClientPhysics {
         V3 lo = state.pos.add(Movement.HULL_MINS).mul(s), hi = state.pos.add(maxs).mul(s);
         // Standing in a track's start times that track (another track's run is dropped); only its own checkpoints
         // and end count.
-        Tracks.Touch touch = Tracks.touch(zones, timerTrack, lo.x, lo.y, lo.z, hi.x, hi.y, hi.z);
+        // Which group times each track: from all the zones, as the server's RunCheck (seeing some doesn't change it).
+        Tracks.Touch touch = Tracks.touch(zones, SurfClient.zones(), timerTrack, lo.x, lo.y, lo.z, hi.x, hi.y, hi.z);
         if (touch.start() != Tracks.NONE && touch.start() != timerTrack) {
             timerTrack = touch.start();
             timer.reset();
@@ -649,8 +706,13 @@ public final class ClientPhysics {
     }
 
     private static void enter(LocalPlayer p, double s) {
-        // A new player object (a dimension change, a respawn): a pause, and any run it held, belonged to the old one.
-        if (owner != null && owner != p) dropPause();
+        // A new player object (a dimension change, a respawn): a pause, and any run it held or was timing, belonged
+        // to the old one.
+        if (owner != null && owner != p) {
+            dropPause();
+            timer.reset();
+            recorder.reset();
+        }
         state = new MoveState();
         Vec3 pos = p.position();
         Vec3 v = p.getDeltaMovement();
@@ -669,6 +731,10 @@ public final class ClientPhysics {
     private static void exit(LocalPlayer p) {
         ClientHistory.end();
         dropPause();
+        // Surf movement let go (spectator, a vehicle, death, the world gone): the run so far doesn't count, as with a
+        // mode change. Kept, it went on timing from where it froze, recording through the detour, and could finish.
+        timer.reset();
+        recorder.reset();
         lastGameMode = null;
         if (p != null && p == owner) {
             // Keep the momentum into vanilla movement.

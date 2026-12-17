@@ -54,18 +54,22 @@ a real CS:S server. Load a CS:S map you have, build your own ramps with blocks, 
   floors, map teleports, timer zones and boosters come in. No maps are included; see
   [docs/import-maps.md](docs/import-maps.md).
 - **A ramp builder.** Place line, arc and spline ramp nodes (in the air too), link them, and ramps form between
-  them: curved ramps, banked turns, tubes and half-pipes. Craftable in survival. See [docs/building.md](docs/building.md).
+  them: curved ramps, 3-point arcs, banked turns, tubes and half-pipes. Draw your own cross-section on a grid in
+  the section screen. Craftable in survival. See [docs/building.md](docs/building.md).
+- **Save and share your maps.** `/surf map save` turns what you built into a map; publish it on your server and
+  anyone can load it as its own course, untouched by whatever else is built nearby. See [docs/maps.md](docs/maps.md).
 - **Timer and leaderboards.** Start, checkpoint and end zones, splits against your best, per-map boards per style
   (sideways, half-sideways, W-only, A/D-only, backwards).
-- **Ghosts and replays.** Your best run and the map record race you from the start zone. Every attempt is saved
-  locally, with a replay viewer that flags rampbugs.
+- **Ghosts and replays.** Your best run and the map record race you from the start zone, and each player sees only
+  their own race. Run history saves attempts locally, filtering out very short runs and those with little movement, and comes
+  with a replay viewer that flags rampbugs.
 - **Practice tools.** Pause in place, fly off to build, resume at the same speed; checkpoints with `/saveloc`
   style keys.
 - **Multiplayer.** Dedicated servers with roles, rules and admin commands ([docs/server.md](docs/server.md)).
 - **Map makers.** mc-surf's own JSON map format, datapack maps and a small API
   ([docs/maps.md](docs/maps.md), [docs/datapacks.md](docs/datapacks.md), [docs/api.md](docs/api.md)).
 
-Being planned: saving the maps you build, playing maps as miniatures, and exporting a map to Momentum Mod.
+Being planned: ranked boards on saved maps, playing maps as miniatures, and exporting a map to Momentum Mod.
 
 ## Gallery
 

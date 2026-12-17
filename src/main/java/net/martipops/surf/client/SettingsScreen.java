@@ -99,6 +99,8 @@ public final class SettingsScreen extends Screen {
         y += ROW;
         number(left, y, "historyKeep", () -> ClientConfig.historyKeep, 0, ClientConfig.MAX_HISTORY_KEEP, v -> ClientConfig.historyKeep = (int) Math.round(v));
         toggle(right, y, "cssRampbugs", ClientConfig.cssRampbugs, v -> ClientConfig.cssRampbugs = v);
+        y += ROW;
+        toggle(left, y, "quietChat", ClientConfig.quietChat, v -> ClientConfig.quietChat = v);
         y += ROW + GAP;
         addRenderableWidget(Button.builder(Component.translatable("gui.done"), b -> onClose())
             .bounds((width - DONE_WIDTH) / 2, y, DONE_WIDTH, HEIGHT + 2).build());
